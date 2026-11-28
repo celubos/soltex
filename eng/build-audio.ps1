@@ -114,13 +114,16 @@ try {
         & (Join-Path $repoRoot 'native\Soltex.Rnnoise\build.ps1') @nativeArguments *>&1 | Tee-Object -FilePath (Join-Path $logs 'native-rnnoise.log') | Out-Host
         $rnnoise = Join-Path $repoRoot 'artifacts\native\rnnoise\x64\soltex-rnnoise.dll'
         if (-not (Test-Path -LiteralPath $rnnoise -PathType Leaf)) { throw 'The RNNoise build produced no soltex-rnnoise.dll.' }
-        foreach ($product in @($applicationProject,'Soltex.Audio.Tool','Soltex.Audio.Engine.Cli','Soltex.Audio.Host.Cli','Soltex.Audio.Broker.Cli')) {
-            $folder = if ($product -eq 'Soltex.Audio.Engine.Cli') { 'Soltex.Audio.Engine' } elseif ($product -eq 'Soltex.Audio.Host.Cli') { 'Soltex.Audio.Host' } elseif ($product -eq 'Soltex.Audio.Broker.Cli') { 'Soltex.Audio.Broker' } else { $product }
+        # The cooling helper (CoolingHelper\SoltexCoolingHelper.exe) is one self-contained file: when Soltex installs it, it
+        # copies itself under Program Files, so the service never loads anything from the user's folder.
+        foreach ($product in @($applicationProject,'Soltex.Audio.Tool','Soltex.Audio.Engine.Cli','Soltex.Audio.Host.Cli','Soltex.Audio.Broker.Cli','Soltex.Cooling.Helper')) {
+            $folder = if ($product -eq 'Soltex.Audio.Engine.Cli') { 'Soltex.Audio.Engine' } elseif ($product -eq 'Soltex.Audio.Host.Cli') { 'Soltex.Audio.Host' } elseif ($product -eq 'Soltex.Audio.Broker.Cli') { 'Soltex.Audio.Broker' } elseif ($product -eq 'Soltex.Cooling.Helper') { 'CoolingHelper' } else { $product }
             $destination = if ($product -eq $applicationProject) { $package } else { Join-Path $package $folder }
             & $dotnetPath publish "src/$product/$product.csproj" --configuration Release --runtime win-x64 --self-contained $contained --artifacts-path (Join-Path $workPath 'publish-build') --output $destination -p:DebugType=none 2>&1 |
                 Tee-Object -FilePath (Join-Path $logs ("publish-$product.log")) | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "$product publish failed ($LASTEXITCODE)." }
         }
+        if (-not (Test-Path -LiteralPath (Join-Path $package 'CoolingHelper\SoltexCoolingHelper.exe') -PathType Leaf)) { throw 'The cooling helper is missing from the package.' }
         $publishedExecutable = Join-Path $package $applicationExecutable
         if (-not (Test-Path -LiteralPath $publishedExecutable -PathType Leaf)) { throw "Published application executable is missing: $applicationExecutable" }
         # Version of the built executable (Directory.Build.props <Version>) without the +commit suffix.

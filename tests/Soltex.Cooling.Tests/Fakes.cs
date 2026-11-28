@@ -201,3 +201,64 @@ internal sealed class FakeConflicts : ICoolingConflicts
         return null;
     }
 }
+
+/// <summary>A motherboard with fan headers, as the helper sees it through LibreHardwareMonitor.</summary>
+internal sealed class FakeBoard : Soltex.Cooling.Board.IBoardHardware
+{
+    public double? Cpu { get; set; } = 45;
+    public List<(string Id, string Name, int Rpm, bool Pump, bool Controllable)> Headers { get; } =
+    [
+        ("cpu", "CPU Fan", 900, false, true),
+        ("pump", "AIO Pump", 2000, true, true),
+        ("chassis", "Chassis Fan #1", 700, false, true),
+        ("empty", "Chassis Fan #2", 0, false, true),
+        ("ec", "Water Flow", 300, false, false)
+    ];
+    public Dictionary<string, int> Duty { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Auto { get; } = new(StringComparer.Ordinal);
+    public List<string> Violations { get; } = [];
+    public int Writes { get; private set; }
+
+    public Soltex.Cooling.Board.BoardSample Read() => new("Test board", "NCT6798D", Cpu,
+        [.. Headers.Select(h => new Soltex.Cooling.Board.BoardHeader(h.Id, h.Name, h.Rpm, Duty.TryGetValue(h.Id, out int d) ? d : 40, h.Controllable, h.Pump, false))]);
+
+    public void SetDuty(string id, int duty)
+    {
+        (string Id, string Name, int Rpm, bool Pump, bool Controllable) header = Headers.Single(h => h.Id == id);
+        if (!header.Controllable) Violations.Add("A read-only header was written.");
+        if (duty < (header.Pump ? 50 : 25) || duty > 100) Violations.Add(FormattableString.Invariant($"Unsafe duty {duty}% on {header.Name}."));
+        Duty[id] = duty;
+        Auto.Remove(id);
+        Writes++;
+    }
+
+    public void SetAuto(string id)
+    {
+        Duty.Remove(id);
+        Auto.Add(id);
+    }
+
+    public void Dispose() { }
+}
+
+/// <summary>The helper as Soltex sees it, without a pipe: a controller over a fake board that steps on every read.</summary>
+internal sealed class FakeBoardLink(Soltex.Cooling.Board.BoardController controller) : Soltex.Cooling.Board.IBoardLink
+{
+    public Soltex.Cooling.Board.HelperState State { get; set; } = Soltex.Cooling.Board.HelperState.Running;
+    public int Configures { get; private set; }
+
+    public Task<Soltex.Cooling.Board.BoardReading?> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (State != Soltex.Cooling.Board.HelperState.Running) return Task.FromResult<Soltex.Cooling.Board.BoardReading?>(null);
+        controller.Step();
+        return Task.FromResult<Soltex.Cooling.Board.BoardReading?>(controller.Reading);
+    }
+
+    public Task<bool> ConfigureAsync(Soltex.Cooling.Board.BoardConfig config, CancellationToken cancellationToken)
+    {
+        if (State != Soltex.Cooling.Board.HelperState.Running) return Task.FromResult(false);
+        controller.Configure(config);
+        Configures++;
+        return Task.FromResult(true);
+    }
+}

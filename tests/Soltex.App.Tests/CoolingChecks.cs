@@ -8,6 +8,7 @@ using Soltex.App.Pages;
 using Soltex.App.Settings;
 using Soltex.App.Shell;
 using Soltex.Cooling;
+using Soltex.Cooling.Board;
 using Soltex.Cooling.Tests;
 using static Soltex.App.Tests.DesktopChecks;
 using static Soltex.App.Tests.Program;
@@ -27,8 +28,14 @@ internal static class CoolingChecks
         public ManualTime Time { get; } = new();
         public CoolingService? Service { get; private set; }
         public bool Empty { get; init; }
+        public FakeBoard Board { get; } = new();
+        public FakeBoardLink? Link { get; private set; }
 
-        public CoolingService Create() => Service = new CoolingService(Empty ? new FakeBus() : new FakeBus(Kraken, Fans), Graphics, Conflicts, Time);
+        public CoolingService Create()
+        {
+            Link = new FakeBoardLink(new BoardController(Board, CoolingPage.AppVersion, Time)) { State = HelperState.NotInstalled };
+            return Service = new CoolingService(Empty ? new FakeBus() : new FakeBus(Kraken, Fans), Graphics, Conflicts, Time, Link);
+        }
 
         public void Step()
         {
@@ -163,6 +170,70 @@ internal static class CoolingChecks
         coolers.Step();
         True(coolers.Kraken.WritesOf(0x72).Length == 2, "The Kraken did not get the edited curves.");
         True(coolers.Kraken.Violations.Count == 0 && coolers.Fans.Violations.Count == 0, "An unsafe report reached a device.");
+    }
+
+    /// <summary>Installs and removes nothing; says what happened.</summary>
+    private sealed class FakeHelperSetup(Coolers coolers) : ICoolingHelperSetup
+    {
+        public string? Answer { get; set; }
+        public int Installs { get; private set; }
+        public int Removals { get; private set; }
+        public bool Available => true;
+
+        public Task<string?> InstallAsync()
+        {
+            Installs++;
+            if (Answer is null) coolers.Link!.State = HelperState.Running;
+            return Task.FromResult(Answer);
+        }
+
+        public Task<string?> RemoveAsync()
+        {
+            Removals++;
+            coolers.Link!.State = HelperState.NotInstalled;
+            return Task.FromResult<string?>(null);
+        }
+    }
+
+    public static void MotherboardFansInstallTheHelperFirst()
+    {
+        Coolers coolers = new();
+        using PageShell shell = new(coolingFactory: coolers.Create);
+        FakeHelperSetup setup = new(coolers) { Answer = "Windows didn't get permission, so nothing changed." };
+        shell.Services.CoolingHelper = setup;
+        CoolingPage page = shell.Open<CoolingPage>(Destination.Cooling);
+        coolers.Step();
+        page.ShowSnapshot(coolers.Service!.Snapshot);
+        Pump();
+        CheckBox boardSwitch = Descendants(page).OfType<CheckBox>().Single(c => AutomationProperties.GetName(c) == "Control motherboard fans");
+        Button install = Descendants(page).OfType<Button>().Single(b => b.Content as string == "Install helper");
+        True(install.IsVisible, "With no helper, the page does not offer to install it.");
+
+        // Declined permission: nothing is saved and the switch goes back off.
+        ToggleThroughAutomation(boardSwitch);
+        WaitFor(() => setup.Installs == 1 && boardSwitch.IsChecked == false, 5);
+        True(setup.Installs == 1 && boardSwitch.IsChecked == false && !shell.Services.Settings.Current.Cooling.ControlBoardFans, "A declined install turned motherboard control on.");
+
+        setup.Answer = null;
+        ToggleThroughAutomation(boardSwitch);
+        WaitFor(() => shell.Services.Settings.Current.Cooling.ControlBoardFans, 5);
+        True(setup.Installs == 2 && shell.Services.Settings.Current.Cooling.ControlBoardFans, "Installing the helper did not turn motherboard control on.");
+        coolers.Step();
+        page.ShowSnapshot(coolers.Service.Snapshot);
+        Pump();
+        True(coolers.Link!.Configures == 1 && coolers.Board.Duty.ContainsKey("cpu"), "The helper was not given the curve.");
+        True(Descendants(page).OfType<TextBlock>().Any(t => t.Text == "CPU Fan" && t.IsVisible), "The motherboard headers are not listed.");
+        True(!Descendants(page).OfType<TextBlock>().Any(t => t.Text == "Chassis Fan #2"), "A header with no fan is listed.");
+        True(Descendants(page).OfType<TextBlock>().Any(t => t.Text == "Running." && t.IsVisible), "The helper's state is not shown.");
+        page.CurveTabs.SelectedIndex = 3;
+        Pump();
+        True(page.Editor.Points[^1].Temperature == CurveRange.Processor.FullSpeed, "The motherboard curve does not use the processor range.");
+
+        Button remove = Descendants(page).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Remove the cooling helper");
+        Invoke(remove);
+        WaitFor(() => setup.Removals == 1 && !shell.Services.Settings.Current.Cooling.ControlBoardFans, 5);
+        True(setup.Removals == 1 && !shell.Services.Settings.Current.Cooling.ControlBoardFans, "Removing the helper did not turn motherboard control off.");
+        True(coolers.Board.Violations.Count == 0, string.Join(" ", coolers.Board.Violations));
     }
 
     private static void Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None)

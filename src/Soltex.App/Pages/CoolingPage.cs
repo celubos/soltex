@@ -8,6 +8,7 @@ using Soltex.App.Settings;
 using Soltex.App.Shell;
 using Soltex.Audio.UI;
 using Soltex.Cooling;
+using Soltex.Cooling.Board;
 using Soltex.Cooling.Devices;
 using Soltex.Cooling.Sensors;
 
@@ -26,7 +27,8 @@ public sealed class CoolingPage : UserControl, IShellPage
         new("Pump and radiator fans", "Cooling", Destination.Cooling, "kraken", ["Kraken", "AIO", "liquid", "coolant", "pump speed", "NZXT"]),
         new("Case fans", "Cooling", Destination.Cooling, "case", ["fan controller", "RGB & Fan Controller", "chassis fans", "NZXT"]),
         new("Fan curves", "Cooling", Destination.Cooling, "curves", ["fan curve", "preset", "quiet", "balanced", "performance", "Fan Control"]),
-        new("Graphics card temperature", "Cooling", Destination.Cooling, "gpu", ["GPU", "graphics card fans", "NVIDIA"])
+        new("Graphics card temperature", "Cooling", Destination.Cooling, "gpu", ["GPU", "graphics card fans", "NVIDIA"]),
+        new("Motherboard fans", "Cooling", Destination.Cooling, "board", ["fan headers", "CPU fan", "chassis fans", "BIOS", "processor temperature", "CPU temperature"])
     ];
 
     /// <summary>One line under each control, saying what it does (as SettingDescriptions does for Windows settings).</summary>
@@ -37,14 +39,16 @@ public sealed class CoolingPage : UserControl, IShellPage
         ["case.source"] = "Coolant changes slowly and keeps the fans steady; the graphics card reacts to games sooner.",
         ["preset"] = "Quiet keeps the lowest speeds longest, Balanced speeds up sooner, Performance starts higher.",
         ["curve"] = "Drag a point to change it. Double-click to add or remove a point. The pump never goes below 50% and fans never below 25%.",
-        ["gpu"] = "Read only. The graphics driver keeps controlling the card's own fans."
+        ["gpu"] = "Read only. The graphics driver keeps controlling the card's own fans.",
+        ["board.control"] = "The Soltex cooling helper sets the motherboard's fan headers from the processor temperature. It is a Windows service that runs as administrator, so turning this on asks for permission once. When it stops, the BIOS takes the fans back.",
+        ["board.helper"] = "Installed under Program Files and started with Windows; the BIOS curve applies until it starts. Uninstalling Soltex removes it."
     };
 
     /// <summary>Render captures show made-up readings instead of opening the devices.</summary>
     internal static bool Preview { get; set; }
 
     private sealed record CurveTab(CoolingTarget Target, string Label);
-    private static readonly CurveTab[] Tabs = [new(CoolingTarget.Pump, "Pump"), new(CoolingTarget.RadiatorFans, "Radiator fans"), new(CoolingTarget.CaseFans, "Case fans")];
+    private static readonly CurveTab[] Tabs = [new(CoolingTarget.Pump, "Pump"), new(CoolingTarget.RadiatorFans, "Radiator fans"), new(CoolingTarget.CaseFans, "Case fans"), new(CoolingTarget.BoardFans, "Motherboard fans")];
     private static readonly string[] PresetNames = ["Quiet", "Balanced", "Performance", "Custom"];
     private static readonly string[] SourceNames = ["Coolant temperature", "Graphics card temperature"];
 
@@ -62,6 +66,12 @@ public sealed class CoolingPage : UserControl, IShellPage
     private readonly ListBox curveTabs;
     private readonly FanCurveEditor editor = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly TextBlock curveNote = Note();
+    private readonly CheckBox boardSwitch;
+    private readonly TextBlock boardNote = Note(), cpuValue = Value(), helperText = Note();
+    private readonly Button helperButton = new(), helperRemove = new() { Content = "Remove helper" };
+    private readonly StackPanel boardHeaders = new();
+    private readonly Border cpuRow, helperRow;
+    private bool helperBusy;
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private CoolingSnapshot snapshot = CoolingSnapshot.Empty;
     private bool loading, shown;
@@ -118,6 +128,28 @@ public sealed class CoolingPage : UserControl, IShellPage
         gpuRow = Row(gpuName, Descriptions["gpu"], gpuValue);
         page.Children.Add(gpuRow);
         anchors.Add("gpu", gpuRow);
+
+        page.Children.Add(Section("Motherboard fans", "Uses LibreHardwareMonitor"));
+        boardSwitch = Switch("Control motherboard fans");
+        boardSwitch.Checked += async (_, _) => await TurnBoardOnAsync();
+        boardSwitch.Unchecked += (_, _) => Update(s => s with { ControlBoardFans = false });
+        page.Children.Add(Row("Control motherboard fans", Descriptions["board.control"], boardSwitch, boardNote));
+        anchors.Add("board", boardSwitch);
+        helperButton.Style = (Style)FindResource("Studio.PrimaryButton");
+        helperButton.VerticalAlignment = VerticalAlignment.Center;
+        helperButton.Click += async (_, _) => await InstallHelperAsync();
+        helperRemove.Style = (Style)FindResource("Studio.GhostButton");
+        helperRemove.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetName(helperRemove, "Remove the cooling helper");
+        helperRemove.Click += async (_, _) => await RemoveHelperAsync();
+        StackPanel helperButtons = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        helperButtons.Children.Add(helperRemove);
+        helperButtons.Children.Add(helperButton);
+        helperRow = Row("Cooling helper", Descriptions["board.helper"], helperButtons, helperText);
+        page.Children.Add(helperRow);
+        cpuRow = Row("Processor", null, cpuValue);
+        page.Children.Add(cpuRow);
+        page.Children.Add(boardHeaders);
 
         page.Children.Add(Section("Fan curves", "Inspired by Fan Control"));
         presetBox = new ComboBox { Width = 180, ItemsSource = PresetNames, VerticalAlignment = VerticalAlignment.Center };
@@ -230,6 +262,7 @@ public sealed class CoolingPage : UserControl, IShellPage
             krakenSwitch.IsChecked = s.ControlKraken;
             caseSwitch.IsChecked = s.ControlCaseFans;
             sourceBox.SelectedIndex = s.CaseSource == CurveSource.GraphicsCard ? 1 : 0;
+            boardSwitch.IsChecked = s.ControlBoardFans;
             presetBox.SelectedIndex = (int)s.Preset;
             ShowCurve();
         }
@@ -251,7 +284,12 @@ public sealed class CoolingPage : UserControl, IShellPage
     {
         CoolingTarget target = SelectedTarget;
         CurveRange range = CurveRange.For(context.Services.Settings.Current.Cooling.SourceFor(target));
-        string axis = context.Services.Settings.Current.Cooling.SourceFor(target) == CurveSource.GraphicsCard ? "graphics card temperature" : "coolant temperature";
+        string axis = context.Services.Settings.Current.Cooling.SourceFor(target) switch
+        {
+            CurveSource.GraphicsCard => "graphics card temperature",
+            CurveSource.Processor => "processor temperature",
+            _ => "coolant temperature"
+        };
         return FormattableString.Invariant($"Follows the {axis}; 100% from {range.FullSpeed} °C. Points: {editor.Curve}.");
     }
 
@@ -262,8 +300,12 @@ public sealed class CoolingPage : UserControl, IShellPage
         Update(s => s.WithCurve(target, curve));
     }
 
-    private static double? SourceTemperature(CoolingTarget target, CoolingSnapshot shown) =>
-        target == CoolingTarget.CaseFans ? shown.FanController?.SourceTemperature ?? shown.Kraken?.Coolant : shown.Kraken?.Coolant;
+    private static double? SourceTemperature(CoolingTarget target, CoolingSnapshot shown) => target switch
+    {
+        CoolingTarget.CaseFans => shown.FanController?.SourceTemperature ?? shown.Kraken?.Coolant,
+        CoolingTarget.BoardFans => shown.Board?.Reading?.Sample.CpuTemperature,
+        _ => shown.Kraken?.Coolant
+    };
 
     /// <summary>Shows one set of readings. Rows of a device that isn't connected are replaced by one "not found" row.</summary>
     internal void ShowSnapshot(CoolingSnapshot value)
@@ -319,7 +361,120 @@ public sealed class CoolingPage : UserControl, IShellPage
             gpuName.Text = "Graphics card";
             gpuValue.Text = value.Searched ? "No reading" : "Looking…";
         }
+        ShowBoard(value.Board);
         editor.CurrentTemperature = SourceTemperature(SelectedTarget, value);
+    }
+
+    /// <summary>The motherboard part: the helper's state and button, the processor temperature and each header with a fan.</summary>
+    private void ShowBoard(BoardView? board)
+    {
+        ICoolingHelperSetup setup = context.Services.CoolingHelper;
+        HelperState state = board?.State ?? HelperState.NotInstalled;
+        BoardReading? reading = board?.Reading;
+        bool outdated = reading is not null && !string.Equals(reading.HelperVersion, AppVersion, StringComparison.Ordinal);
+        helperText.Text = state switch
+        {
+            HelperState.Running => outdated ? "Running an older version (" + reading!.HelperVersion + "). Update it to match Soltex." : "Running.",
+            HelperState.NotAnswering => "Installed, but not answering. It may be starting; reinstalling it starts it again.",
+            _ => setup.Available ? "Not installed." : "Not included in this copy of Soltex."
+        };
+        helperText.Visibility = Visibility.Visible;
+        helperButton.Content = state == HelperState.NotInstalled ? "Install helper" : outdated || state == HelperState.NotAnswering ? "Reinstall helper" : null;
+        helperButton.Visibility = helperButton.Content is null || !setup.Available ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(helperButton, (helperButton.Content as string ?? "Install helper") + ": the cooling helper");
+        helperRemove.Visibility = state == HelperState.NotInstalled ? Visibility.Collapsed : Visibility.Visible;
+        helperButton.IsEnabled = helperRemove.IsEnabled = !helperBusy;
+        boardNote.Text = reading is null ? "" : reading.FullSpeed ? StateText(ControlState.FullSpeed, "motherboard fans") : reading.Following ? StateText(ControlState.Following, "motherboard fans") : "";
+        boardNote.Visibility = boardNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        cpuRow.Visibility = reading is null ? Visibility.Collapsed : Visibility.Visible;
+        cpuValue.Text = reading?.Sample.CpuTemperature is { } cpu ? cpu.ToString("0", CultureInfo.CurrentCulture) + " °C" : "No reading";
+        BoardHeader[] headers = reading is null ? [] : [.. reading.Sample.Headers.Where(h => h.Rpm > 0 || h.Managed)];
+        string key = string.Join("|", headers.Select(h => h.Id));
+        if (!Equals(boardHeaders.Tag, key))
+        {
+            boardHeaders.Children.Clear();
+            foreach (BoardHeader header in headers) boardHeaders.Children.Add(Row(header.Name, null, Value()));
+            boardHeaders.Tag = key;
+        }
+        for (int i = 0; i < headers.Length && i < boardHeaders.Children.Count; i++)
+        {
+            BoardHeader header = headers[i];
+            if (boardHeaders.Children[i] is Border { Child: Panel row } && row.Children.OfType<TextBlock>().LastOrDefault() is { } value)
+                value.Text = header.Rpm.ToString("N0", CultureInfo.CurrentCulture) + " rpm" + (header.Duty is { } d ? " · " + d.ToString(CultureInfo.CurrentCulture) + "%" : "")
+                    + (header.Managed ? "" : " · BIOS");
+        }
+    }
+
+    internal static string AppVersion { get; } =
+        typeof(CoolingPage).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "";
+
+    private async Task TurnBoardOnAsync()
+    {
+        if (loading) return;
+        if (snapshot.Board?.State is HelperState.Running or HelperState.NotAnswering || Preview)
+        {
+            Update(s => s with { ControlBoardFans = true });
+            return;
+        }
+        if (!await InstallHelperAsync())
+        {
+            loading = true;
+            try { boardSwitch.IsChecked = false; }
+            finally { loading = false; }
+            return;
+        }
+        Update(s => s with { ControlBoardFans = true });
+    }
+
+    /// <summary>Installs or updates the helper through the permission prompt; true when it worked.</summary>
+    internal async Task<bool> InstallHelperAsync()
+    {
+        if (helperBusy) return false;
+        helperBusy = true;
+        ShowBoard(snapshot.Board);
+        try
+        {
+            string? problem = await context.Services.CoolingHelper.InstallAsync();
+            if (problem is not null)
+            {
+                context.ShowNotice(NoticeSeverity.Caution, problem);
+                return false;
+            }
+            context.Services.Report(NoticeSeverity.Information, "Cooling", "Installed the Soltex cooling helper for the motherboard fans.");
+            context.Services.Cooling.RefreshBoard();
+            return true;
+        }
+        finally
+        {
+            helperBusy = false;
+            ShowBoard(snapshot.Board);
+        }
+    }
+
+    private async Task RemoveHelperAsync()
+    {
+        if (helperBusy) return;
+        helperBusy = true;
+        ShowBoard(snapshot.Board);
+        try
+        {
+            string? problem = await context.Services.CoolingHelper.RemoveAsync();
+            if (problem is not null)
+            {
+                context.ShowNotice(NoticeSeverity.Caution, problem);
+                return;
+            }
+            Update(s => s with { ControlBoardFans = false });
+            context.Services.Report(NoticeSeverity.Information, "Cooling", "Removed the Soltex cooling helper; the BIOS controls the motherboard fans.");
+            context.ShowNotice(NoticeSeverity.Success, "The cooling helper is removed. The BIOS controls the motherboard fans again.");
+            context.Services.Cooling.RefreshBoard();
+        }
+        finally
+        {
+            helperBusy = false;
+            ShowBoard(snapshot.Board);
+        }
     }
 
     internal static string Speed(int rpm, int duty) =>
@@ -407,7 +562,11 @@ public sealed class CoolingPage : UserControl, IShellPage
         new GraphicsCardReading("NVIDIA GeForce RTX 4090", 38, 0, 0),
         [],
         [],
-        true);
+        true,
+        new BoardView(HelperState.Running, new BoardReading(
+            new BoardSample("ASUS Z790 GAMING WIFI7", "Nuvoton NCT6798D", 41,
+                [new BoardHeader("fan1", "CPU Fan", 1020, 35, true, false, settings.ControlBoardFans), new BoardHeader("fan2", "Chassis Fan #1", 760, 30, true, false, settings.ControlBoardFans)]),
+            settings.ControlBoardFans, false, AppVersion, [])));
 
     private StackPanel Section(string title, string? credit, bool first = false)
     {

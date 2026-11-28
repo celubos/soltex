@@ -269,8 +269,13 @@ A later update-installing phase must then provide transactional activation, roll
 
 ## 8. Build inputs
 
-- NuGet: the only third-party package is NAudio.Wasapi 2.3.0 (and its NAudio.Core dependency), pinned by exact version.
-  Its MIT notice ships in `src/Soltex.Audio.Engine/THIRD-PARTY-NOTICES.txt`.
+- NuGet: NAudio.Wasapi 2.3.0 (and its NAudio.Core dependency), pinned by exact version. Its MIT notice ships in
+  `src/Soltex.Audio.Engine/THIRD-PARTY-NOTICES.txt`.
+- NuGet, cooling helper only: LibreHardwareMonitorLib 0.9.6 (MPL-2.0), pinned by exact version, with the packages it
+  depends on (DiskInfoToolkit, RAMSPDToolkit-NDD, BlackSharp.Core, HidSharp, Mono.Posix.NETStandard, System.Management,
+  System.CodeDom, System.IO.Ports with its native carriers, System.IO.FileSystem.AccessControl). Only
+  `src/Soltex.Cooling.Board` references it; it reaches the hardware through the separately installed PawnIO driver and
+  installs no driver itself. Notices ship in `src/Soltex.Cooling.Helper/THIRD-PARTY-NOTICES.txt`.
 - Vendored source: RNNoise 0.2 (Xiph.Org, BSD 3-Clause), the only third-party code compiled into Soltex. The files kept
   from the `rnnoise-0.2.tar.gz` release (archive SHA-256 `90FCE4B0...0D37`) sit unmodified in
   `native/third_party/rnnoise`; `native/Soltex.Rnnoise/source.lock.json` records each file's size and SHA-256, and

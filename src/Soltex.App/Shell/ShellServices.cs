@@ -60,7 +60,8 @@ public sealed class ShellServices : IAsyncDisposable
         Wallpaper = new Personalize.LiveWallpaper(settings);
         settings.Changed += next => { if (keysAttached) Keys.Set(next.KeyRemaps); };
         Cooling = coolingFactory?.Invoke() ?? new Soltex.Cooling.CoolingService(
-            new Soltex.Cooling.Hid.WindowsHidBus(), new Soltex.Cooling.Sensors.NvidiaGraphicsCardSensor(), new Soltex.Cooling.WindowsCoolingConflicts());
+            new Soltex.Cooling.Hid.WindowsHidBus(), new Soltex.Cooling.Sensors.NvidiaGraphicsCardSensor(), new Soltex.Cooling.WindowsCoolingConflicts(),
+            board: new Soltex.Cooling.Board.BoardPipeClient());
         Cooling.Apply(settings.Current.Cooling);
         settings.Changed += next => Cooling.Apply(next.Cooling);
     }
@@ -70,6 +71,9 @@ public sealed class ShellServices : IAsyncDisposable
     /// Cooling page is open or a device is controlled.
     /// </summary>
     public Soltex.Cooling.CoolingService Cooling { get; }
+
+    /// <summary>Installs and removes the cooling helper (replaced in tests).</summary>
+    internal ICoolingHelperSetup CoolingHelper { get; set; } = new CoolingHelperSetup();
 
     private bool keysAttached;
 

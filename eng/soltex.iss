@@ -131,6 +131,9 @@ const
   WinFileAttributeNormal = $00000080;
   WinInvalidHandle = -1;
 
+  { The cooling helper's service (src/Soltex.Cooling.Helper), present only after the Cooling page installed it. }
+  CoolingHelperServiceKey = 'SYSTEM\CurrentControlSet\Services\SoltexCoolingHelper';
+
   { The key Setup writes for this AppId. }
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8E1F0C6A-5B3D-4A77-9F2E-1C4D6B8A0E52}_is1';
 
@@ -212,6 +215,36 @@ begin
   Reason := QuitSoltex(ExpandConstant('{app}\{#AppExeName}'));
   if Reason <> '' then
     Result := Reason + #13#10#13#10 + 'Quit Soltex from its icon in the notification area, then run Setup again.';
+end;
+
+{ Removes the cooling helper (a Windows service) with one permission prompt; it gives the motherboard fans back to the
+  BIOS as it stops. If the prompt is declined, or the uninstall is silent, the helper notices that Soltex is gone and
+  removes itself within ten minutes. }
+procedure RemoveCoolingHelper();
+var
+  Helper: String;
+  ResultCode: Integer;
+begin
+  if not RegKeyExists(HKLM, CoolingHelperServiceKey) then
+    Exit;
+  if UninstallSilent() then
+  begin
+    Log('Silent uninstall: the cooling helper removes itself once it finds Soltex gone.');
+    Exit;
+  end;
+  Helper := ExpandConstant('{app}\CoolingHelper\SoltexCoolingHelper.exe');
+  if not FileExists(Helper) then
+    Helper := ExpandConstant('{commonpf64}\Soltex\CoolingHelper\SoltexCoolingHelper.exe');
+  if ShellExec('runas', Helper, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log(Format('SoltexCoolingHelper --uninstall returned %d.', [ResultCode]))
+  else
+    Log('The cooling helper was not removed now: ' + SysErrorMessage(ResultCode));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RemoveCoolingHelper();
 end;
 
 function InitializeUninstall(): Boolean;

@@ -12,6 +12,7 @@ Soltex.exe (WPF, unelevated, one instance per user)
   +-- Soltex.exe --system <request>          elevated helper, started through UAC per change, then exits
   +-- SoltexTaskbar.dll in explorer.exe      native taskbar helper, loaded when a taskbar look or style rule is turned on
   +-- Soltex.Audio.Host.Service.exe          audio helper, started by the Audio page, exits with Soltex.exe
+  +-- SoltexCoolingHelper.exe (service)      motherboard fan helper, installed from the Cooling page with one UAC prompt
   +-- RustDesk.exe (external)                launched only from Tools > Remote help, after confirmation
 ```
 
@@ -139,10 +140,23 @@ the Linux hwmon documentation and checked against a Kraken 2023 (1E71:300E, firm
 - **Graphics card.** Temperature and fan speed are read from `nvml.dll`, which the NVIDIA driver installs in System32.
   Read only: the driver keeps controlling the card's fans.
 
+- **Motherboard headers.** They need administrator rights, so they live in the cooling helper
+  (`src/Soltex.Cooling.Helper`, `SoltexCoolingHelper.exe`), a Windows service running as LocalSystem. The Cooling page
+  installs it with one UAC prompt: the helper, one self-contained file, copies itself to
+  `%ProgramFiles%\Soltex\CoolingHelper`, keeps its settings in `%ProgramData%\Soltex\CoolingHelper` (writable only by
+  the system and administrators), registers itself to start with Windows and to restart after a failure, and starts. It
+  reads the super I/O chip and the processor through LibreHardwareMonitorLib and the separately installed PawnIO driver
+  (`src/Soltex.Cooling.Board`), and runs the motherboard curve itself (processor temperature, averaged over three
+  readings, 5 °C of hysteresis, never below 25%, 50% for a header named as a pump, 100% when the temperature is missing
+  for 10 s), so it keeps working with Soltex closed. Whenever it stops (Windows shutting down, Remove helper, an
+  uninstall) every header goes back to the BIOS curve. Soltex talks to it over the `Soltex.CoolingHelper.v1` pipe (one
+  JSON line each way, 64 KB at most; the system and administrators, plus people signed in at the PC, may connect; the
+  network is denied); every config it receives is made safe before use. The uninstaller removes it with one prompt; if
+  that is declined, the helper finds `Soltex.exe` gone and removes itself within ten minutes.
+
 The service (`CoolingService`) runs only in the real session and does nothing while no device is controlled and the page
-is closed. Hardware sits behind `IHidBus`, `IGraphicsCardSensor` and `ICoolingConflicts`; `tests/Soltex.Cooling.Tests`
-drives the service through byte-level fakes of both devices. Motherboard fan headers and the CPU temperature need
-administrator access (a driver) and are not part of Soltex.
+is closed. Hardware sits behind `IHidBus`, `IGraphicsCardSensor`, `ICoolingConflicts`, `IBoardHardware` and `IBoardLink`;
+`tests/Soltex.Cooling.Tests` drives the service, the helper's controller and its pipe through fakes of every device.
 
 ## Libraries
 
@@ -150,7 +164,8 @@ administrator access (a driver) and are not part of Soltex.
 | --- | --- |
 | `Soltex.Security` | Windows Security Center health, Defender status/scans/updates through fixed PowerShell commands, AMSI intake, Authenticode, quarantine, allow list, authenticated local state, audit log |
 | `Soltex.Monitoring` | Bounded CPU, memory, process, volume and network sampling for Home and desktop widgets |
-| `Soltex.Cooling` | Fan and pump control for the NZXT Kraken 2023 and the NZXT RGB & Fan Controller over user-mode HID, the NVIDIA temperature reading, safety limits and the check for other programs that set the coolers (see Cooling below) |
+| `Soltex.Cooling` | Fan and pump control for the NZXT Kraken 2023 and the NZXT RGB & Fan Controller over user-mode HID, the NVIDIA temperature reading, safety limits, the check for other programs that set the coolers, and the cooling helper's controller and pipe (see Cooling below) |
+| `Soltex.Cooling.Board`, `Soltex.Cooling.Helper` | The motherboard fan headers and processor temperature through LibreHardwareMonitorLib, and the elevated service that drives them |
 | `Soltex.Customize` | Setting catalogues, change engines and journals described above |
 | `Soltex.RemoteAssist` | Locates and launches a separately installed RustDesk client |
 | `Soltex.Update` | Signed update descriptors, pinned HTTPS acquisition and a non-installing update planner. Not wired to the app; Soltex does not update itself |

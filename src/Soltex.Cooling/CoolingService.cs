@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Soltex.Cooling.Board;
 using Soltex.Cooling.Devices;
 using Soltex.Cooling.Hid;
 using Soltex.Cooling.Sensors;
@@ -31,6 +32,9 @@ public enum ProblemSeverity { Caution, Critical }
 /// <summary>Something the user should know, in plain words.</summary>
 public sealed record CoolingProblem(ProblemSeverity Severity, string Message);
 
+/// <summary>The cooling helper (motherboard headers and the processor temperature): whether it runs, and its reading.</summary>
+public sealed record BoardView(HelperState State, BoardReading? Reading);
+
 /// <summary>Everything the Cooling page shows, at one moment.</summary>
 public sealed record CoolingSnapshot(
     DateTimeOffset At,
@@ -39,7 +43,8 @@ public sealed record CoolingSnapshot(
     GraphicsCardReading? GraphicsCard,
     IReadOnlyList<CoolingConflict> Conflicts,
     IReadOnlyList<CoolingProblem> Problems,
-    bool Searched)
+    bool Searched,
+    BoardView? Board = null)
 {
     public static CoolingSnapshot Empty { get; } = new(DateTimeOffset.MinValue, null, null, null, [], [], false);
 }
@@ -66,7 +71,10 @@ public sealed class CoolingService : IAsyncDisposable
     private readonly IHidBus bus;
     private readonly IGraphicsCardSensor graphics;
     private readonly ICoolingConflicts conflicts;
+    private readonly IBoardLink? board;
     private readonly TimeProvider time;
+    private BoardConfig? boardSent;
+    private HelperState boardState = HelperState.NotInstalled;
     private readonly SemaphoreSlim ticking = new(1, 1);
     private readonly SemaphoreSlim wake = new(0, 1);
     private readonly CancellationTokenSource stop = new();
@@ -93,12 +101,20 @@ public sealed class CoolingService : IAsyncDisposable
 
     private enum CoolingSource { Coolant, GraphicsCard }
 
-    public CoolingService(IHidBus bus, IGraphicsCardSensor graphics, ICoolingConflicts conflicts, TimeProvider? time = null)
+    public CoolingService(IHidBus bus, IGraphicsCardSensor graphics, ICoolingConflicts conflicts, TimeProvider? time = null, IBoardLink? board = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.graphics = graphics ?? throw new ArgumentNullException(nameof(graphics));
         this.conflicts = conflicts ?? throw new ArgumentNullException(nameof(conflicts));
         this.time = time ?? TimeProvider.System;
+        this.board = board;
+    }
+
+    /// <summary>Asks the next step to hand the helper its config again (after it was installed or restarted).</summary>
+    public void RefreshBoard()
+    {
+        boardSent = null;
+        Wake();
     }
 
     /// <summary>The latest readings.</summary>
@@ -149,7 +165,7 @@ public sealed class CoolingService : IAsyncDisposable
         catch (ObjectDisposedException) { }
     }
 
-    private bool Active => watching || settings.ControlKraken || settings.ControlCaseFans || caseFansDriven;
+    private bool Active => watching || settings.ControlKraken || settings.ControlCaseFans || caseFansDriven || settings.ControlBoardFans || boardSent is { Enabled: true };
 
     private async Task LoopAsync()
     {
@@ -192,8 +208,9 @@ public sealed class CoolingService : IAsyncDisposable
 
             KrakenReading? krakenReading = await StepKrakenAsync(current, blocked, now, problems, cancellationToken).ConfigureAwait(false);
             FanControllerReading? fans = await StepFansAsync(current, blocked, krakenReading, card, now, problems, cancellationToken).ConfigureAwait(false);
+            BoardView? boardView = await StepBoardAsync(current, problems, cancellationToken).ConfigureAwait(false);
 
-            Snapshot = new CoolingSnapshot(now, krakenReading, fans, card, found, problems, true);
+            Snapshot = new CoolingSnapshot(now, krakenReading, fans, card, found, problems, true, boardView);
         }
         finally { ticking.Release(); }
         Changed?.Invoke(Snapshot);
@@ -397,6 +414,35 @@ public sealed class CoolingService : IAsyncDisposable
         }
         if (status is null && fans.StatusCount > 0) problems.Add(new(ProblemSeverity.Caution, "The fan controller stopped reporting its fans."));
         return new FanControllerReading(FanController.Name, fans.Firmware, readings, caseState, temperature);
+    }
+
+    /// <summary>
+    /// The motherboard headers live in the elevated helper, which runs their curve itself; Soltex hands it the config when
+    /// it changes (or the helper came back) and reads its latest reading.
+    /// </summary>
+    private async Task<BoardView?> StepBoardAsync(CoolingSettings current, List<CoolingProblem> problems, CancellationToken cancellationToken)
+    {
+        if (board is null) return null;
+        BoardConfig wanted = current.BoardConfig();
+        if (!watching && !current.ControlBoardFans && boardSent is not { Enabled: true }) return new BoardView(boardState, null);
+        BoardReading? reading = await board.ReadAsync(cancellationToken).ConfigureAwait(false);
+        HelperState state = board.State;
+        if (state == HelperState.Running && (boardState != HelperState.Running || !Equals(boardSent, wanted)))
+        {
+            if (await board.ConfigureAsync(wanted, cancellationToken).ConfigureAwait(false))
+            {
+                boardSent = wanted;
+                reading = await board.ReadAsync(cancellationToken).ConfigureAwait(false) ?? reading;
+            }
+        }
+        if (state != HelperState.Running) boardSent = null;
+        boardState = board.State;
+        if (reading is not null)
+            foreach (string problem in reading.Problems)
+                problems.Add(new(reading.FullSpeed ? ProblemSeverity.Critical : ProblemSeverity.Caution, problem));
+        if (current.ControlBoardFans && boardState == HelperState.NotAnswering)
+            problems.Add(new(ProblemSeverity.Caution, "The cooling helper isn't answering. When it stops, the motherboard fans go back to the BIOS curve."));
+        return new BoardView(boardState, reading);
     }
 
     /// <summary>Leaves the case fans at the duty for when Soltex isn't driving them.</summary>

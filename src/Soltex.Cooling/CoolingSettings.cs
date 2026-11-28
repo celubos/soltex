@@ -2,8 +2,8 @@ namespace Soltex.Cooling;
 
 public enum CoolingPreset { Quiet, Balanced, Performance, Custom }
 
-/// <summary>The three things a curve can drive.</summary>
-public enum CoolingTarget { Pump, RadiatorFans, CaseFans }
+/// <summary>The things a curve can drive.</summary>
+public enum CoolingTarget { Pump, RadiatorFans, CaseFans, BoardFans }
 
 /// <summary>
 /// What the user chose on the Cooling page. Control is off until the user turns it on; with it off Soltex only reads
@@ -19,6 +19,9 @@ public sealed record CoolingSettings
     public FanCurve PumpCurve { get; init; } = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.Pump, CurveSource.Coolant);
     public FanCurve RadiatorCurve { get; init; } = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.RadiatorFans, CurveSource.Coolant);
     public FanCurve CaseCurve { get; init; } = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.CaseFans, CurveSource.Coolant);
+    /// <summary>The cooling helper drives the motherboard's fan headers from the processor temperature.</summary>
+    public bool ControlBoardFans { get; init; }
+    public FanCurve BoardCurve { get; init; } = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.BoardFans, CurveSource.Processor);
     /// <summary>The temperature the case fans follow.</summary>
     public CurveSource CaseSource { get; init; } = CurveSource.Coolant;
     /// <summary>The case fans' duty when Soltex stops driving them.</summary>
@@ -26,15 +29,24 @@ public sealed record CoolingSettings
 
     public static CoolingSettings Default { get; } = new();
 
+    /// <summary>What the cooling helper is asked to do.</summary>
+    public Board.BoardConfig BoardConfig() => new(ControlBoardFans, SafeCurve(CoolingTarget.BoardFans), []);
+
     /// <summary>The curve that drives <paramref name="target"/>, before safety limits.</summary>
     public FanCurve CurveFor(CoolingTarget target) => target switch
     {
         CoolingTarget.Pump => PumpCurve,
         CoolingTarget.RadiatorFans => RadiatorCurve,
+        CoolingTarget.BoardFans => BoardCurve,
         _ => CaseCurve
     };
 
-    public CurveSource SourceFor(CoolingTarget target) => target == CoolingTarget.CaseFans ? CaseSource : CurveSource.Coolant;
+    public CurveSource SourceFor(CoolingTarget target) => target switch
+    {
+        CoolingTarget.CaseFans => CaseSource,
+        CoolingTarget.BoardFans => CurveSource.Processor,
+        _ => CurveSource.Coolant
+    };
 
     public static int MinimumFor(CoolingTarget target) => target == CoolingTarget.Pump ? CoolingLimits.PumpMinimum : CoolingLimits.FanMinimum;
 
@@ -51,7 +63,8 @@ public sealed record CoolingSettings
             Preset = preset,
             PumpCurve = CoolingPresets.For(preset, CoolingTarget.Pump, CurveSource.Coolant),
             RadiatorCurve = CoolingPresets.For(preset, CoolingTarget.RadiatorFans, CurveSource.Coolant),
-            CaseCurve = CoolingPresets.For(preset, CoolingTarget.CaseFans, CaseSource)
+            CaseCurve = CoolingPresets.For(preset, CoolingTarget.CaseFans, CaseSource),
+            BoardCurve = CoolingPresets.For(preset, CoolingTarget.BoardFans, CurveSource.Processor)
         };
     }
 
@@ -71,6 +84,7 @@ public sealed record CoolingSettings
         {
             CoolingTarget.Pump => this with { PumpCurve = safe, Preset = CoolingPreset.Custom },
             CoolingTarget.RadiatorFans => this with { RadiatorCurve = safe, Preset = CoolingPreset.Custom },
+            CoolingTarget.BoardFans => this with { BoardCurve = safe, Preset = CoolingPreset.Custom },
             _ => this with { CaseCurve = safe, Preset = CoolingPreset.Custom }
         };
     }
@@ -78,7 +92,8 @@ public sealed record CoolingSettings
     /// <summary>Settings read from a file, made valid: known enums, safe curves, a closed duty inside the limits.</summary>
     public CoolingSettings Normalize()
     {
-        CurveSource source = Enum.IsDefined(CaseSource) ? CaseSource : CurveSource.Coolant;
+        // The case fans follow the coolant or the graphics card; the processor drives only the motherboard headers.
+        CurveSource source = CaseSource == CurveSource.GraphicsCard ? CurveSource.GraphicsCard : CurveSource.Coolant;
         CoolingPreset preset = Enum.IsDefined(Preset) ? Preset : CoolingPreset.Quiet;
         CoolingSettings fixedUp = this with { CaseSource = source, Preset = preset };
         return fixedUp with
@@ -86,6 +101,7 @@ public sealed record CoolingSettings
             PumpCurve = fixedUp.SafeCurve(CoolingTarget.Pump),
             RadiatorCurve = fixedUp.SafeCurve(CoolingTarget.RadiatorFans),
             CaseCurve = fixedUp.SafeCurve(CoolingTarget.CaseFans),
+            BoardCurve = fixedUp.SafeCurve(CoolingTarget.BoardFans),
             CaseFansWhenClosed = Math.Clamp(CaseFansWhenClosed, CoolingLimits.FanMinimum, CoolingLimits.Maximum)
         };
     }
@@ -112,6 +128,10 @@ public static class CoolingPresets
             (CoolingPreset.Balanced, CoolingTarget.CaseFans, CurveSource.GraphicsCard) => [(20, 25), (50, 25), (60, 40), (68, 60), (76, 85), (85, 100)],
             (CoolingPreset.Performance, CoolingTarget.CaseFans, CurveSource.GraphicsCard) => [(20, 40), (45, 45), (55, 60), (65, 80), (75, 100), (85, 100)],
             (_, CoolingTarget.CaseFans, CurveSource.GraphicsCard) => [(20, 25), (55, 25), (65, 35), (72, 55), (78, 75), (85, 100)],
+
+            (CoolingPreset.Balanced, CoolingTarget.BoardFans, _) => [(20, 25), (45, 25), (60, 40), (70, 60), (80, 85), (90, 100)],
+            (CoolingPreset.Performance, CoolingTarget.BoardFans, _) => [(20, 40), (40, 45), (55, 60), (65, 80), (75, 100), (90, 100)],
+            (_, CoolingTarget.BoardFans, _) => [(20, 25), (50, 25), (65, 35), (75, 55), (82, 75), (90, 100)],
 
             (CoolingPreset.Balanced, CoolingTarget.CaseFans, _) => [(20, 25), (28, 25), (33, 40), (38, 60), (43, 85), (50, 100)],
             (CoolingPreset.Performance, CoolingTarget.CaseFans, _) => [(20, 40), (30, 55), (35, 75), (40, 95), (45, 100), (50, 100)],

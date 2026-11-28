@@ -65,7 +65,8 @@ Soltex turns off the ads, tips and tracking in Windows, restyles the taskbar, ad
 - Quiet, Balanced and Performance presets, and a curve editor for the pump, the radiator fans and the case fans: drag points on the curve.
 - NZXT Kraken 2023: the curves are stored in the cooler, so it keeps them when Soltex is closed. NZXT RGB & Fan Controller and Smart Device V2: the case fans follow the coolant or the graphics card temperature.
 - Limits that can't be turned off: the pump never below 50%, fans never below 25%, everything at 100% from 50 °C coolant, and at 100% when a sensor stops reading or the pump stops.
-- Live speeds and temperatures, the graphics card's included. No NZXT software and no administrator rights needed; if another program sets the coolers, Soltex only watches until you turn it off.
+- Motherboard fan headers follow the processor temperature through the Soltex cooling helper, a small Windows service installed with one permission prompt (using [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) and the PawnIO driver). When the helper stops, the BIOS takes the fans back.
+- Live speeds and temperatures, the graphics card's and processor's included. The NZXT devices need no NZXT software and no administrator rights; if another program sets the coolers, Soltex only watches until you turn it off.
 
 **And also**
 - Start, File Explorer, Appearance and Multitasking settings in plain words, plus automatic dark mode by time of day, pointer schemes and folders next to the power button.
@@ -138,6 +139,7 @@ Soltex has no telemetry, no account and no ads. It does not send anything about 
 - [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), [Windhawk](https://github.com/ramensoftware/windhawk), [PowerToys](https://github.com/microsoft/PowerToys), Stardock Fences and Start11, [Rainmeter](https://github.com/rainmeter/rainmeter) and Winaero Tweaker inspired many of the features. Soltex contains none of their code.
 - [NAudio](https://github.com/naudio/NAudio) for audio device access.
 - The protocol notes of [liquidctl](https://github.com/liquidctl/liquidctl) and the Linux hwmon documentation for NZXT devices, which describe how the Kraken and the fan controller talk over USB. Soltex contains none of their code.
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0), unmodified, in the cooling helper for the motherboard fans and the processor temperature.
 - [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) for building the taskbar helper.
 
 ## License

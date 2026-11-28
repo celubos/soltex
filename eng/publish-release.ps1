@@ -6,6 +6,7 @@
 #   soltex-rnnoise.dll                            RNNoise 0.2 next to each copy of the audio engine, here and in
 #                                                 Soltex.Audio.Host\ (native/Soltex.Rnnoise)
 #   Soltex.Audio.Host\                            audio helper that the Audio page starts
+#   CoolingHelper\                                motherboard fan service, installed only when the Cooling page asks
 #   licenses\, THIRD-PARTY-NOTICES.txt, LICENSE.txt, README.txt
 # The installer is artifacts/installer/Soltex-<version>-<runtime>-setup.exe with a SHA-256 record.
 #
@@ -36,6 +37,7 @@ $publishDir = Join-Path $repoRoot "artifacts\publish\$Runtime"
 $installerDir = Join-Path $repoRoot 'artifacts\installer'
 $appProject = Join-Path $repoRoot 'src\Soltex.App\Soltex.App.csproj'
 $hostProject = Join-Path $repoRoot 'src\Soltex.Audio.Host.Cli\Soltex.Audio.Host.Cli.csproj'
+$coolingHelperProject = Join-Path $repoRoot 'src\Soltex.Cooling.Helper\Soltex.Cooling.Helper.csproj'
 $packageReadme = Join-Path $PSScriptRoot 'package\README.txt'
 
 function Resolve-Tool {
@@ -123,6 +125,7 @@ Invoke-Publish -Project $appProject -Output $publishDir
 $assetsPath = Join-Path $repoRoot 'src\Soltex.App\obj\project.assets.json'
 $assets = Get-Content -Raw -LiteralPath $assetsPath | ConvertFrom-Json
 Invoke-Publish -Project $hostProject -Output (Join-Path $publishDir 'Soltex.Audio.Host')
+Invoke-Publish -Project $coolingHelperProject -Output (Join-Path $publishDir 'CoolingHelper')
 
 foreach ($required in @(
     'Soltex.exe',
@@ -131,7 +134,8 @@ foreach ($required in @(
     'TaskbarHelper\arm64\SoltexTaskbar.dll',
     'Soltex.Audio.Host\Soltex.Audio.Host.Service.exe',
     'soltex-rnnoise.dll',
-    'Soltex.Audio.Host\soltex-rnnoise.dll'
+    'Soltex.Audio.Host\soltex-rnnoise.dll',
+    'CoolingHelper\SoltexCoolingHelper.exe'
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishDir $required) -PathType Leaf)) {
         throw "The published app is incomplete; missing: $required"

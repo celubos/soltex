@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Soltex.Cooling;
+using Soltex.Cooling.Board;
 using Soltex.Cooling.Devices;
 using Soltex.Cooling.Tests;
 
@@ -32,6 +33,11 @@ List<(string Name, Func<Task> Test)> tests =
     ("An unplugged Kraken is found again and gets its curves back", UnpluggedKrakenRecoversAsync),
     ("A silent fan controller is set up only when Soltex may write", SilentControllerSetupAsync),
     ("A Kraken that lost power is started before its sensor is judged", ColdKrakenIsStartedFirstAsync),
+    ("The board controller drives only headers with fans, never below the limits", BoardDrivesWithinLimitsAsync),
+    ("The board controller runs at 100% without a sane processor temperature", BoardFailsSafeAsync),
+    ("The board controller gives headers back to the BIOS when turned off or stopped", BoardReleasesHeadersAsync),
+    ("The helper pipe answers reads and configures and rejects anything else", BoardPipeRoundTripAsync),
+    ("Soltex hands the helper its config and sends it again after the helper restarts", ServiceConfiguresHelperAsync),
     ("Scheduled tasks that run liquidctl are found, directly or through a script", TaskConflictsAreFoundAsync),
     ("Script paths are read from task command lines", ScriptsAreReadFromCommandLinesAsync)
 ];
@@ -97,7 +103,7 @@ static Task PresetsAreSafeAsync()
 {
     foreach (CoolingPreset preset in new[] { CoolingPreset.Quiet, CoolingPreset.Balanced, CoolingPreset.Performance })
     foreach (CoolingTarget target in Enum.GetValues<CoolingTarget>())
-    foreach (CurveSource source in target == CoolingTarget.CaseFans ? Enum.GetValues<CurveSource>() : [CurveSource.Coolant])
+    foreach (CurveSource source in target == CoolingTarget.CaseFans ? new[] { CurveSource.Coolant, CurveSource.GraphicsCard } : new[] { CoolingSettings.Default.SourceFor(target) })
     {
         FanCurve curve = CoolingPresets.For(preset, target, source);
         CurveRange range = CurveRange.For(source);
@@ -108,11 +114,12 @@ static Task PresetsAreSafeAsync()
     }
     // Quiet never runs faster than Balanced, and Balanced never faster than Performance.
     foreach (CoolingTarget target in Enum.GetValues<CoolingTarget>())
-    for (int t = 20; t <= 60; t++)
+    for (int t = 20; t <= 100; t++)
     {
-        double quiet = CoolingPresets.For(CoolingPreset.Quiet, target, CurveSource.Coolant).DutyAt(t);
-        double balanced = CoolingPresets.For(CoolingPreset.Balanced, target, CurveSource.Coolant).DutyAt(t);
-        double performance = CoolingPresets.For(CoolingPreset.Performance, target, CurveSource.Coolant).DutyAt(t);
+        CurveSource source = CoolingSettings.Default.SourceFor(target);
+        double quiet = CoolingPresets.For(CoolingPreset.Quiet, target, source).DutyAt(t);
+        double balanced = CoolingPresets.For(CoolingPreset.Balanced, target, source).DutyAt(t);
+        double performance = CoolingPresets.For(CoolingPreset.Performance, target, source).DutyAt(t);
         True(quiet <= balanced + 0.001 && balanced <= performance + 0.001, $"Presets are out of order for {target} at {t} °C.");
     }
     return Task.CompletedTask;
@@ -485,6 +492,137 @@ static async Task ColdKrakenIsStartedFirstAsync()
     rig.AssertSafe();
 }
 
+static Task BoardDrivesWithinLimitsAsync()
+{
+    FakeBoard board = new() { Cpu = 60 };
+    using BoardController controller = new(board, "1.4.0", new ManualTime());
+    controller.Configure(new BoardConfig(true, Curve((20, 25), (60, 40), (90, 100)), []));
+    controller.Step();
+    Equal(40, board.Duty["cpu"]);
+    Equal(50, board.Duty["pump"]); // a header named as a pump never goes below 50%
+    Equal(40, board.Duty["chassis"]);
+    True(!board.Duty.ContainsKey("empty") && !board.Duty.ContainsKey("ec"), "An empty or read-only header was driven.");
+    True(controller.Reading.Following && controller.Reading.Sample.Headers.Single(h => h.Id == "cpu").Managed, "The reading does not say the headers are driven.");
+    int writes = board.Writes;
+    controller.Step();
+    Equal(writes, board.Writes); // nothing changed, nothing written
+    controller.Configure(new BoardConfig(true, Curve((20, 5), (89, 5)), [])); // 5% everywhere becomes 25%
+    controller.Step();
+    Equal(38, board.Duty["cpu"]); // slows down 2% a step
+    for (int i = 0; i < 10; i++) controller.Step();
+    Equal(25, board.Duty["cpu"]);
+    Equal(50, board.Duty["pump"]);
+    True(board.Violations.Count == 0, string.Join(" ", board.Violations));
+    return Task.CompletedTask;
+}
+
+static Task BoardFailsSafeAsync()
+{
+    FakeBoard board = new() { Cpu = 50 };
+    ManualTime time = new();
+    using BoardController controller = new(board, "1.4.0", time);
+    controller.Configure(new BoardConfig(true, Curve((20, 25), (90, 100)), []));
+    controller.Step();
+    True(board.Duty["cpu"] < 100, "50 °C ran at full speed.");
+    board.Cpu = null;
+    time.Advance(TimeSpan.FromSeconds(4));
+    controller.Step();
+    True(board.Duty["cpu"] < 100, "A reading missed once already ran at full speed.");
+    time.Advance(TimeSpan.FromSeconds(8));
+    controller.Step();
+    True(board.Duty.Values.All(d => d == 100), "A missing processor temperature did not run the fans at full speed.");
+    True(controller.Reading.FullSpeed && controller.Reading.Problems.Count > 0, "Full speed was not reported.");
+    board.Cpu = 50;
+    controller.Step();
+    board.Cpu = 250; // nonsense
+    time.Advance(TimeSpan.FromSeconds(11));
+    controller.Step();
+    True(board.Duty.Values.All(d => d == 100), "A nonsense temperature was trusted.");
+    True(board.Violations.Count == 0, string.Join(" ", board.Violations));
+    return Task.CompletedTask;
+}
+
+static Task BoardReleasesHeadersAsync()
+{
+    FakeBoard board = new();
+    BoardController controller = new(board, "1.4.0", new ManualTime());
+    FanCurve curve = Curve((20, 30), (90, 100));
+    controller.Configure(new BoardConfig(true, curve, []));
+    controller.Step();
+    Equal(3, board.Duty.Count);
+    controller.Configure(new BoardConfig(true, curve, ["chassis"]));
+    controller.Step();
+    True(board.Duty.Keys.SequenceEqual(["chassis"]) && board.Auto.Contains("cpu") && board.Auto.Contains("pump"), "Headers left out were not given back.");
+    controller.Configure(BoardConfig.Off);
+    controller.Step();
+    True(board.Duty.Count == 0 && board.Auto.Contains("chassis"), "Turning control off did not give the headers back.");
+    controller.Configure(new BoardConfig(true, curve, []));
+    controller.Step();
+    controller.Dispose();
+    True(board.Duty.Count == 0, "Stopping the helper left headers driven.");
+    controller.Step(); // after stopping, nothing is driven again
+    True(board.Duty.Count == 0, "A stopped controller drove a header.");
+    return Task.CompletedTask;
+}
+
+static async Task BoardPipeRoundTripAsync()
+{
+    string name = "Soltex.CoolingHelper.Test." + Guid.NewGuid().ToString("N");
+    FakeBoard board = new();
+    using BoardController controller = new(board, "1.4.0", new ManualTime());
+    controller.Step();
+    List<BoardConfig> saved = [];
+    await using BoardPipeServer server = new(controller, saved.Add, name, BoardPipe.CurrentUserSecurity());
+    server.Start();
+    BoardPipeClient client = new(name, () => true);
+    BoardReading? reading = await client.ReadAsync(CancellationToken.None);
+    Equal("Test board", reading?.Sample.Board);
+    Equal("1.4.0", reading?.HelperVersion);
+    Equal(HelperState.Running, client.State);
+    True(await client.ConfigureAsync(new BoardConfig(true, Curve((20, 5), (90, 5)), ["cpu"]), CancellationToken.None), "Configure was refused.");
+    True(saved.Count == 1 && saved[0].Curve.Points.All(p => p.Duty >= 25) && saved[0].Headers.SequenceEqual(["cpu"]), "The saved config was not made safe.");
+    True(controller.Config.Enabled, "The controller did not get the config.");
+    True(!server.Handle("""{"Op":"delete"}""").Ok && !server.Handle("not json").Ok && !server.Handle(null).Ok, "A bad request was accepted.");
+    using (MemoryStream huge = new(new byte[BoardPipe.MaximumMessage + 10]))
+    {
+        try { await BoardPipe.ReadLineAsync(huge, CancellationToken.None); throw new InvalidOperationException("An oversized message was read."); }
+        catch (InvalidDataException) { }
+    }
+    BoardPipeClient missing = new(name + ".none", () => false);
+    Equal(null, await missing.ReadAsync(CancellationToken.None));
+    Equal(HelperState.NotInstalled, missing.State);
+    BoardPipeClient stopped = new(name + ".none", () => true);
+    await stopped.ReadAsync(CancellationToken.None);
+    Equal(HelperState.NotAnswering, stopped.State);
+}
+
+static async Task ServiceConfiguresHelperAsync()
+{
+    FakeBoard board = new() { Cpu = 55 };
+    ManualTime time = new();
+    BoardController controller = new(board, "1.4.0", time);
+    FakeBoardLink link = new(controller);
+    CoolingSettings settings = CoolingSettings.Default with { ControlBoardFans = true };
+    await using Rig rig = await Rig.CreateAsync(settings, board: link, time: time);
+    await rig.StepsAsync(1);
+    Equal(1, link.Configures);
+    True(rig.Service.Snapshot.Board?.Reading?.Following == true && board.Duty.ContainsKey("cpu"), "The helper was not set to follow the curve.");
+    await rig.StepsAsync(2);
+    Equal(1, link.Configures); // unchanged config is not sent again
+    link.State = HelperState.NotAnswering;
+    await rig.StepsAsync(1);
+    Equal(HelperState.NotAnswering, rig.Service.Snapshot.Board?.State);
+    True(rig.Service.Snapshot.Problems.Any(p => p.Message.Contains("isn't answering", StringComparison.Ordinal)), "A silent helper was not reported.");
+    link.State = HelperState.Running;
+    await rig.StepsAsync(1);
+    Equal(2, link.Configures); // sent again after the helper came back
+    rig.Service.Apply(settings with { ControlBoardFans = false });
+    await rig.StepsAsync(1);
+    Equal(3, link.Configures);
+    True(board.Duty.Count == 0 && board.Auto.Contains("cpu"), "Turning the switch off did not give the headers back.");
+    True(board.Violations.Count == 0, string.Join(" ", board.Violations));
+}
+
 static Task TaskConflictsAreFoundAsync()
 {
     const string listing = """
@@ -569,15 +707,16 @@ internal sealed class Rig : IAsyncDisposable
     public required FakeConflicts Conflicts { get; init; }
     public required ManualTime Time { get; init; }
 
-    public static Task<Rig> CreateAsync(CoolingSettings settings, bool watching = false, bool conflict = false, bool fansStream = true, bool coldKraken = false)
+    public static Task<Rig> CreateAsync(CoolingSettings settings, bool watching = false, bool conflict = false, bool fansStream = true, bool coldKraken = false,
+        IBoardLink? board = null, ManualTime? time = null)
     {
         FakeKraken kraken = new() { Cold = coldKraken, Streams = !coldKraken };
         FakeFanController fans = new() { Streams = fansStream };
         FakeGraphics graphics = new();
         FakeConflicts conflicts = new();
         if (conflict) conflicts.Items.Add(new CoolingConflict(ConflictKind.ScheduledTask, @"\PCSetup - Quiet fan curves", "PCSetup - Quiet fan curves", "runs liquidctl"));
-        ManualTime time = new();
-        CoolingService service = new(new FakeBus(kraken, fans), graphics, conflicts, time);
+        time ??= new ManualTime();
+        CoolingService service = new(new FakeBus(kraken, fans), graphics, conflicts, time, board);
         service.Apply(settings);
         service.SetWatching(watching);
         return Task.FromResult(new Rig { Service = service, Kraken = kraken, Fans = fans, Graphics = graphics, Conflicts = conflicts, Time = time });

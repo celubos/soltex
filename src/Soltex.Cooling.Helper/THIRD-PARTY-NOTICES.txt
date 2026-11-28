@@ -1,0 +1,44 @@
+Third-party software in the Soltex cooling helper
+================================================
+
+The cooling helper (SoltexCoolingHelper.exe) contains these packages from nuget.org, unmodified. Their sources are
+available from the projects named below.
+
+LibreHardwareMonitorLib 0.9.6, Mozilla Public License 2.0
+---------------------------------------------------------
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor . Copyright (c) LibreHardwareMonitor contributors and
+Open Hardware Monitor contributors. The source of this version is at
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6 . The full licence text is at
+https://www.mozilla.org/MPL/2.0/ .
+
+DiskInfoToolkit 1.1.2, RAMSPDToolkit-NDD 1.4.2 and BlackSharp.Core 1.0.7, Mozilla Public License 2.0
+---------------------------------------------------------------------------------------------------
+Dependencies of LibreHardwareMonitorLib (https://www.nuget.org/packages/DiskInfoToolkit,
+https://www.nuget.org/packages/RAMSPDToolkit-NDD, https://www.nuget.org/packages/BlackSharp.Core). The helper does not
+open drives or memory modules. Licence text: https://www.mozilla.org/MPL/2.0/ .
+
+HidSharp 2.6.4, Apache License 2.0
+----------------------------------
+Copyright (c) James F. Bellinger. https://www.zer7.com/software/hidsharp . Licence text:
+https://www.apache.org/licenses/LICENSE-2.0 .
+
+Mono.Posix.NETStandard 1.0.0, MIT License
+-----------------------------------------
+Copyright (c) Microsoft Corporation and the Mono project contributors. https://github.com/mono/mono .
+
+System.Management 10.0.2, System.CodeDom 10.0.2, System.IO.Ports 10.0.3 (with runtime.native.System.IO.Ports),
+System.IO.FileSystem.AccessControl 5.0.0, MIT License
+--------------------------------------------------------------------------------------------------------------
+Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet/runtime .
+
+The .NET runtime inside the helper is covered by the notices in the licenses folder next to Soltex.exe.
+
+The MIT License: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

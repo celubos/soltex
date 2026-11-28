@@ -8,7 +8,7 @@ Takes a package folder made by
 and writes, to -OutputDirectory:
     Soltex-<version>-win-x64.zip   one top-level folder, Soltex-<version>-win-x64, holding the app
                                    (Soltex.exe, its DLLs, the .NET runtime and language folders),
-                                   soltex-rnnoise.dll, TaskbarHelper\, Soltex.Audio.Host\, licenses\,
+                                   soltex-rnnoise.dll, TaskbarHelper\, Soltex.Audio.Host\, CoolingHelper\, licenses\,
                                    THIRD-PARTY-NOTICES.txt, LICENSE.txt, README.txt
                                    (eng/package/README.txt), BUILD.json and SHA256.json
     SHA256SUMS.txt                 "<sha256>  <zip name>"
@@ -35,7 +35,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $runtime = 'win-x64'
-$shippedFolders = @('TaskbarHelper', 'Soltex.Audio.Host', 'licenses')
+$shippedFolders = @('TaskbarHelper', 'Soltex.Audio.Host', 'CoolingHelper', 'licenses')
 $excludedFolders = @('Soltex.Audio.Engine', 'Soltex.Audio.Tool', 'Soltex.Audio.Broker', 'OwnedAudioDeployment')
 # SHA256.json is rebuilt for the shipped files; README.txt comes from eng/package.
 $excludedRootFiles = @('VERIFICATION.json', 'Install-Shortcuts.ps1', 'SHA256.json', 'README.txt')
@@ -73,7 +73,8 @@ foreach ($required in @(
     'Soltex.exe', 'BUILD.json', 'SHA256.json', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt',
     'TaskbarHelper\x64\SoltexTaskbar.dll', 'TaskbarHelper\arm64\SoltexTaskbar.dll',
     'Soltex.Audio.Host\Soltex.Audio.Host.Service.exe',
-    'soltex-rnnoise.dll', 'Soltex.Audio.Host\soltex-rnnoise.dll', 'licenses\rnnoise\COPYING'
+    'soltex-rnnoise.dll', 'Soltex.Audio.Host\soltex-rnnoise.dll', 'licenses\rnnoise\COPYING',
+    'CoolingHelper\SoltexCoolingHelper.exe', 'CoolingHelper\THIRD-PARTY-NOTICES.txt'
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $package $required) -PathType Leaf)) {
         throw "Not a complete integrated package (missing $required). Build one with eng/build-audio.ps1 -Integrated."

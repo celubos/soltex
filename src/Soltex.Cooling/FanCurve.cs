@@ -15,7 +15,7 @@ public static class CoolingLimits
 }
 
 /// <summary>What a curve's temperature axis measures, with the range and safety points that go with it.</summary>
-public enum CurveSource { Coolant, GraphicsCard }
+public enum CurveSource { Coolant, GraphicsCard, Processor }
 
 /// <summary>The temperature range a curve can use, where everything runs at 100%, and how far it must cool before slowing down.</summary>
 public sealed record CurveRange(int Lowest, int Highest, int FullSpeed, double Hysteresis, double SaneLowest, double SaneHighest)
@@ -29,7 +29,15 @@ public sealed record CurveRange(int Lowest, int Highest, int FullSpeed, double H
     /// <summary>Graphics card: 100% for the case fans from 85 °C.</summary>
     public static readonly CurveRange GraphicsCard = new(20, 100, 85, 4, 5, 120);
 
-    public static CurveRange For(CurveSource source) => source == CurveSource.GraphicsCard ? GraphicsCard : Coolant;
+    /// <summary>Processor (package temperature, read by the cooling helper): 100% for the motherboard fans from 90 °C.</summary>
+    public static readonly CurveRange Processor = new(20, 100, 90, 5, 5, 115);
+
+    public static CurveRange For(CurveSource source) => source switch
+    {
+        CurveSource.GraphicsCard => GraphicsCard,
+        CurveSource.Processor => Processor,
+        _ => Coolant
+    };
 
     /// <summary>True when a reading can be trusted.</summary>
     public bool IsSane(double value) => double.IsFinite(value) && value >= SaneLowest && value <= SaneHighest;
