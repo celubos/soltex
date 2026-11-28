@@ -45,7 +45,7 @@ public interface IBoardHardware : IDisposable
 
 /// <summary>
 /// The helper's control loop for the motherboard headers, run every two seconds. It follows one curve on the processor
-/// temperature (averaged over the last three readings, with the processor range's hysteresis), never below 25% (50% for a
+/// temperature (averaged over the last three readings, with the processor range's hysteresis), never below 25% (30% for a
 /// header named as a pump), and at 100% when the temperature is missing or nonsense for ten seconds. Headers it stops
 /// driving, and every header when it stops, go back to the board's own control.
 /// </summary>

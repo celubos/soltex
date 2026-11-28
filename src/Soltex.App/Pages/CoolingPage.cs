@@ -38,7 +38,7 @@ public sealed class CoolingPage : UserControl, IShellPage
         ["case.control"] = "Soltex sets the case fans every two seconds from the temperature below. When Soltex is closed or this is off, they stay at 40%.",
         ["case.source"] = "Coolant changes slowly and keeps the fans steady; the graphics card reacts to games sooner.",
         ["preset"] = "Quiet keeps the lowest speeds longest, Balanced speeds up sooner, Performance starts higher.",
-        ["curve"] = "Drag a point to change it. Double-click to add or remove a point. The pump never goes below 50% and fans never below 25%.",
+        ["curve"] = "Drag a point to change it. Double-click to add or remove a point. The pump never goes below 30% and fans never below 25%.",
         ["gpu"] = "Read only. The graphics driver keeps controlling the card's own fans.",
         ["board.control"] = "The Soltex cooling helper sets the motherboard's fan headers from the processor temperature. It is a Windows service that runs as administrator, so turning this on asks for permission once. When it stops, the BIOS takes the fans back.",
         ["board.helper"] = "Installed under Program Files and started with Windows; the BIOS curve applies until it starts. Uninstalling Soltex removes it."
