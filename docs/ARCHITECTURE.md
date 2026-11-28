@@ -128,7 +128,8 @@ the Linux hwmon documentation and checked against a Kraken 2023 (1E71:300E, firm
 - **Fan controller.** It takes only fixed duties, so the case fans are followed live, every two seconds (every second
   while the page is open), from the coolant or the graphics card temperature, with hysteresis: they speed up at once and
   slow down only 2–4 °C later, at most 2% a step. Every channel is always sent, because a duty of 0 stops a fan. When
-  Soltex quits or the switch is turned off, they are left at a fixed duty (40% unless changed).
+  Soltex starts driving the controller (once per connection) it asks it to look for its fans again, so a fan plugged into
+  a free port is found. When Soltex quits or the switch is turned off, they are left at a fixed duty (40% unless changed).
 - **Safety.** The protocol layer refuses a pump duty under 30% and a fan duty under 25%. Everything runs at 100% from 50 °C
   coolant; a coolant reading that is missing, stale (10 s) or outside 5–70 °C, or a pump that reports 0 rpm for 5 s,
   stores flat 100% curves in the Kraken and sends the case fans to 100%; a case fan source that stays away for 10 s sends
@@ -148,7 +149,8 @@ the Linux hwmon documentation and checked against a Kraken 2023 (1E71:300E, firm
   reads the super I/O chip and the processor through LibreHardwareMonitorLib and the separately installed PawnIO driver
   (`src/Soltex.Cooling.Board`), and runs the motherboard curve itself (processor temperature, averaged over three
   readings, 5 °C of hysteresis, never below 25%, 30% for a header named as a pump, 100% when the temperature is missing
-  for 10 s), so it keeps working with Soltex closed. Whenever it stops (Windows shutting down, Remove helper, an
+  for 10 s), so it keeps working with Soltex closed. It drives headers with a fan turning; a switch adds the headers
+  that report no speed (fans on a hub that doesn't pass the speed on). Whenever it stops (Windows shutting down, Remove helper, an
   uninstall) every header goes back to the BIOS curve. Soltex talks to it over the `Soltex.CoolingHelper.v1` pipe (one
   JSON line each way, 64 KB at most; the system and administrators, plus people signed in at the PC, may connect; the
   network is denied); every config it receives is made safe before use. The uninstaller removes it with one prompt; if

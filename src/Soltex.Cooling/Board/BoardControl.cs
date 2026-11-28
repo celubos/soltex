@@ -11,9 +11,10 @@ public sealed record BoardReading(BoardSample Sample, bool Following, bool FullS
 
 /// <summary>
 /// What Soltex asks the helper to do. With <see cref="Enabled"/> off, every header is left to the board (the BIOS curve).
-/// <see cref="Headers"/> names the headers to drive; empty means every controllable header that has a fan turning.
+/// <see cref="Headers"/> names the headers to drive; empty means every controllable header that has a fan turning, and
+/// with <see cref="IncludeSilent"/> every controllable header, for fans on a hub that doesn't report their speed.
 /// </summary>
-public sealed record BoardConfig(bool Enabled, FanCurve Curve, IReadOnlyList<string> Headers)
+public sealed record BoardConfig(bool Enabled, FanCurve Curve, IReadOnlyList<string> Headers, bool IncludeSilent = false)
 {
     public static BoardConfig Off { get; } = new(false, CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.BoardFans, CurveSource.Processor), []);
 
@@ -25,9 +26,10 @@ public sealed record BoardConfig(bool Enabled, FanCurve Curve, IReadOnlyList<str
     };
 
     public bool Equals(BoardConfig? other) =>
-        other is not null && Enabled == other.Enabled && Equals(Curve, other.Curve) && (Headers ?? []).SequenceEqual(other.Headers ?? []);
+        other is not null && Enabled == other.Enabled && IncludeSilent == other.IncludeSilent && Equals(Curve, other.Curve)
+        && (Headers ?? []).SequenceEqual(other.Headers ?? []);
 
-    public override int GetHashCode() => HashCode.Combine(Enabled, Curve, (Headers ?? []).Count);
+    public override int GetHashCode() => HashCode.Combine(Enabled, IncludeSilent, Curve, (Headers ?? []).Count);
 }
 
 /// <summary>The motherboard and processor, as the elevated helper sees them (LibreHardwareMonitor in the real helper, a fake in tests).</summary>
@@ -105,7 +107,9 @@ public sealed class BoardController : IDisposable
             if (config.Enabled)
             {
                 IEnumerable<BoardHeader> candidates = sample.Headers.Where(h => h.Controllable);
-                candidates = config.Headers.Count > 0 ? candidates.Where(h => config.Headers.Contains(h.Id)) : candidates.Where(h => h.Rpm > 0 || written.ContainsKey(h.Id));
+                candidates = config.Headers.Count > 0 ? candidates.Where(h => config.Headers.Contains(h.Id))
+                    : config.IncludeSilent ? candidates
+                    : candidates.Where(h => h.Rpm > 0 || written.ContainsKey(h.Id));
                 foreach (BoardHeader header in candidates) drive.Add(header.Id);
                 int duty = follower.Next(temperature, config.Curve, CurveRange.Processor, CoolingLimits.FanMinimum);
                 full = temperature is null;
@@ -126,7 +130,7 @@ public sealed class BoardController : IDisposable
             }
             foreach (BoardHeader header in sample.Headers)
             {
-                if (written.ContainsKey(header.Id) && header.Rpm == 0)
+                if (written.ContainsKey(header.Id) && header.Rpm == 0 && !config.IncludeSilent)
                 {
                     if (!stoppedSince.TryGetValue(header.Id, out DateTimeOffset since)) stoppedSince[header.Id] = since = now;
                     if (now - since >= TimeSpan.FromSeconds(10)) problems.Add(header.Name + " isn't turning.");

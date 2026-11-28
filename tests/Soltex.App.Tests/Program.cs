@@ -124,6 +124,7 @@ internal static class Program
             ("Cooling page offers to turn off another program and takes over once it is off", CoolingChecks.ConflictOfferTurnsTheTaskOff),
             ("Cooling switches, presets and curve edits save and stay inside the safety limits", CoolingChecks.SwitchesPresetsAndCurvesSave),
             ("Cooling motherboard fans install the helper first and stay off when permission is declined", CoolingChecks.MotherboardFansInstallTheHelperFirst),
+            ("Cooling curve: a click selects a point without moving it, a drag moves it by the pointer's travel", CoolingChecks.CurveClickSelectsAndDragMoves),
             ("Dark mode schedule switches only when attached and when the period changes", PersonalizeChecks.ScheduleSwitchesOnlyWhenThePeriodChanges),
             ("Windows default pointer scheme resolves to Windows' own pointers", PersonalizeChecks.PointerDefaultIsWindowsOwnScheme),
             ("Live wallpaper reports a missing video and does nothing until attached", PersonalizeChecks.WallpaperReportsWhatHappened),

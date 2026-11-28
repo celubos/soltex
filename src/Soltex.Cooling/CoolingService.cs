@@ -93,6 +93,8 @@ public sealed class CoolingService : IAsyncDisposable
     private DateTimeOffset storedAt;
     private int driftCount;
     private int? caseDutyWritten;
+    /// <summary>The controller looked for its fans since it was opened (done once, when Soltex starts driving it).</summary>
+    private bool fansSearched;
     private int caseMismatchTicks;
     private ControlState krakenState, caseState;
     private string? krakenFailure, caseFailure;
@@ -251,6 +253,7 @@ public sealed class CoolingService : IAsyncDisposable
             {
                 controller = await FanController.OpenAsync(bus, c, current.ControlCaseFans && found.Count == 0, time, cancellationToken).ConfigureAwait(false);
                 caseDutyWritten = null;
+                fansSearched = false;
                 caseFollower.Reset();
             }
             catch (IOException error) { Trace.WriteLine("The fan controller could not be opened: " + error.Message); }
@@ -361,6 +364,15 @@ public sealed class CoolingService : IAsyncDisposable
         double? temperature = sourceGoodAt is { } good && now - good < CoolingLimits.StaleAfter ? lastSourceTemperature : null;
 
         bool drive = current.ControlCaseFans && !blocked && !fans.Lost;
+        if (drive && !fansSearched)
+        {
+            // A fan plugged into a free channel is only found when the controller looks again.
+            try { await fans.FindFansAsync(cancellationToken).ConfigureAwait(false); }
+            catch (IOException error) { caseFailure = error.Message; }
+            fansSearched = true;
+            caseDutyWritten = null;
+            status = fans.Fresh ? fans.Status : null;
+        }
         if (drive)
         {
             int duty = caseFollower.Next(temperature, current.CaseCurve, CurveRange.For(current.CaseSource), CoolingLimits.FanMinimum);

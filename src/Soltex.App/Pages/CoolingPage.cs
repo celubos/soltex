@@ -28,7 +28,7 @@ public sealed class CoolingPage : UserControl, IShellPage
         new("Case fans", "Cooling", Destination.Cooling, "case", ["fan controller", "RGB & Fan Controller", "chassis fans", "NZXT"]),
         new("Fan curves", "Cooling", Destination.Cooling, "curves", ["fan curve", "preset", "quiet", "balanced", "performance", "Fan Control"]),
         new("Graphics card temperature", "Cooling", Destination.Cooling, "gpu", ["GPU", "graphics card fans", "NVIDIA"]),
-        new("Motherboard fans", "Cooling", Destination.Cooling, "board", ["fan headers", "CPU fan", "chassis fans", "BIOS", "processor temperature", "CPU temperature"])
+        new("Motherboard fans", "Cooling", Destination.Cooling, "board", ["fan headers", "CPU fan", "chassis fans", "BIOS", "processor temperature", "CPU temperature", "fan hub"])
     ];
 
     /// <summary>One line under each control, saying what it does (as SettingDescriptions does for Windows settings).</summary>
@@ -41,6 +41,7 @@ public sealed class CoolingPage : UserControl, IShellPage
         ["curve"] = "Drag a point to change it. Double-click to add or remove a point. The pump never goes below 30% and fans never below 25%.",
         ["gpu"] = "Read only. The graphics driver keeps controlling the card's own fans.",
         ["board.control"] = "The Soltex cooling helper sets the motherboard's fan headers from the processor temperature. It is a Windows service that runs as administrator, so turning this on asks for permission once. When it stops, the BIOS takes the fans back.",
+        ["board.silent"] = "For fans on a hub or splitter that doesn't report their speed. Leave this off if a pump is plugged into the motherboard.",
         ["board.helper"] = "Installed under Program Files and started with Windows; the BIOS curve applies until it starts. Uninstalling Soltex removes it."
     };
 
@@ -66,7 +67,7 @@ public sealed class CoolingPage : UserControl, IShellPage
     private readonly ListBox curveTabs;
     private readonly FanCurveEditor editor = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly TextBlock curveNote = Note();
-    private readonly CheckBox boardSwitch;
+    private readonly CheckBox boardSwitch, silentSwitch;
     private readonly TextBlock boardNote = Note(), cpuValue = Value(), helperText = Note();
     private readonly Button helperButton = new(), helperRemove = new() { Content = "Remove helper" };
     private readonly StackPanel boardHeaders = new();
@@ -147,6 +148,10 @@ public sealed class CoolingPage : UserControl, IShellPage
         helperButtons.Children.Add(helperButton);
         helperRow = Row("Cooling helper", Descriptions["board.helper"], helperButtons, helperText);
         page.Children.Add(helperRow);
+        silentSwitch = Switch("Also drive headers that report no speed");
+        silentSwitch.Checked += (_, _) => Update(s => s with { BoardIncludeSilent = true });
+        silentSwitch.Unchecked += (_, _) => Update(s => s with { BoardIncludeSilent = false });
+        page.Children.Add(Row("Also drive headers that report no speed", Descriptions["board.silent"], silentSwitch));
         cpuRow = Row("Processor", null, cpuValue);
         page.Children.Add(cpuRow);
         page.Children.Add(boardHeaders);
@@ -263,6 +268,7 @@ public sealed class CoolingPage : UserControl, IShellPage
             caseSwitch.IsChecked = s.ControlCaseFans;
             sourceBox.SelectedIndex = s.CaseSource == CurveSource.GraphicsCard ? 1 : 0;
             boardSwitch.IsChecked = s.ControlBoardFans;
+            silentSwitch.IsChecked = s.BoardIncludeSilent;
             presetBox.SelectedIndex = (int)s.Preset;
             ShowCurve();
         }
@@ -384,7 +390,7 @@ public sealed class CoolingPage : UserControl, IShellPage
         AutomationProperties.SetName(helperButton, (helperButton.Content as string ?? "Install helper") + ": the cooling helper");
         helperRemove.Visibility = state == HelperState.NotInstalled ? Visibility.Collapsed : Visibility.Visible;
         helperButton.IsEnabled = helperRemove.IsEnabled = !helperBusy;
-        bool anyFan = reading is not null && reading.Sample.Headers.Any(h => h.Rpm > 0 || h.Managed);
+        bool anyFan = reading is not null && (reading.Sample.Headers.Any(h => h.Rpm > 0 || h.Managed) || context.Services.Settings.Current.Cooling.BoardIncludeSilent);
         boardNote.Text = reading is null ? ""
             : !anyFan ? "No fan is turning on the motherboard's headers, so there is nothing for the helper to drive."
             : reading.FullSpeed ? StateText(ControlState.FullSpeed, "motherboard fans")

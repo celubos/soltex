@@ -35,9 +35,11 @@ List<(string Name, Func<Task> Test)> tests =
     ("An unplugged Kraken is found again and gets its curves back", UnpluggedKrakenRecoversAsync),
     ("A silent fan controller is set up only when Soltex may write", SilentControllerSetupAsync),
     ("A Kraken that lost power is started before its sensor is judged", ColdKrakenIsStartedFirstAsync),
+    ("A fan plugged into a free controller port is found when Soltex starts driving", NewCaseFanIsFoundAsync),
     ("The board controller drives only headers with fans, never below the limits", BoardDrivesWithinLimitsAsync),
     ("The board controller runs at 100% without a sane processor temperature", BoardFailsSafeAsync),
     ("The board controller gives headers back to the BIOS when turned off or stopped", BoardReleasesHeadersAsync),
+    ("The board controller drives headers that report no speed only when asked", BoardDrivesSilentHeadersWhenAskedAsync),
     ("The helper pipe answers reads and configures and rejects anything else", BoardPipeRoundTripAsync),
     ("Soltex hands the helper its config and sends it again after the helper restarts", ServiceConfiguresHelperAsync),
     ("Scheduled tasks that run liquidctl are found, directly or through a script", TaskConflictsAreFoundAsync),
@@ -510,8 +512,9 @@ static async Task SilentControllerSetupAsync()
     }
     await using Rig rig = await Rig.CreateAsync(CoolingSettings.Default with { ControlCaseFans = true }, fansStream: false);
     await rig.StepsAsync(2);
-    Equal(1, rig.Fans.WritesOf(0x60).Count(w => w[1] == 0x02));
-    Equal(0, rig.Fans.WritesOf(0x60).Count(w => w[1] == 0x03)); // reporting again was enough
+    // Once to make it report, once more with the fan search Soltex runs when it starts driving the fans.
+    Equal(2, rig.Fans.WritesOf(0x60).Count(w => w[1] == 0x02));
+    Equal(1, rig.Fans.WritesOf(0x60).Count(w => w[1] == 0x03));
     True(rig.Fans.Duty.All(d => d == 25), "The case fans were not set after set-up.");
     rig.AssertSafe();
 }
@@ -661,6 +664,40 @@ static async Task ServiceConfiguresHelperAsync()
     Equal(3, link.Configures);
     True(board.Duty.Count == 0 && board.Auto.Contains("cpu"), "Turning the switch off did not give the headers back.");
     True(board.Violations.Count == 0, string.Join(" ", board.Violations));
+}
+
+static async Task NewCaseFanIsFoundAsync()
+{
+    await using (Rig reading = await Rig.CreateAsync(CoolingSettings.Default, watching: true))
+    {
+        reading.Fans.AfterSearch = [2, 2, 2];
+        await reading.StepsAsync(2);
+        Equal(0, reading.Fans.WritesOf(0x60).Length); // only reading: no search
+        Equal(FanKind.None, reading.Service.Snapshot.FanController?.Fans[2].Kind);
+    }
+    await using Rig rig = await Rig.CreateAsync(CoolingSettings.Default with { ControlCaseFans = true });
+    rig.Fans.AfterSearch = [2, 2, 2];
+    await rig.StepsAsync(3);
+    Equal(1, rig.Fans.WritesOf(0x60).Count(w => w[1] == 0x03)); // once per connection
+    Equal(FanKind.Pwm, rig.Service.Snapshot.FanController?.Fans[2].Kind);
+    SequenceEqual<int>([25, 25, 25], rig.Fans.Duty); // set right after the search reset them
+    rig.AssertSafe();
+}
+
+static Task BoardDrivesSilentHeadersWhenAskedAsync()
+{
+    FakeBoard board = new();
+    using BoardController controller = new(board, "1.4.2", new ManualTime());
+    FanCurve curve = Curve((20, 30), (90, 100));
+    controller.Configure(new BoardConfig(true, curve, []));
+    controller.Step();
+    True(!board.Duty.ContainsKey("empty"), "A header with no speed was driven without being asked.");
+    controller.Configure(new BoardConfig(true, curve, [], IncludeSilent: true));
+    controller.Step();
+    True(board.Duty.ContainsKey("empty") && !board.Duty.ContainsKey("ec"), "Asked to, the helper did not drive a header that reports no speed (or drove a read-only one).");
+    True(controller.Reading.Problems.Count == 0, "A hub that reports no speed was called a stopped fan.");
+    True(board.Violations.Count == 0, string.Join(" ", board.Violations));
+    return Task.CompletedTask;
 }
 
 static Task TaskConflictsAreFoundAsync()

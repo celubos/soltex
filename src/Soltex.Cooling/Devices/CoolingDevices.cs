@@ -241,6 +241,18 @@ public sealed class FanController : HidCoolingDevice
         return true;
     }
 
+    /// <summary>
+    /// Asks the controller to look for its fans again, so a fan plugged in since it last had power is found. This resets
+    /// its duties for a moment; the caller sets them right after.
+    /// </summary>
+    public async Task FindFansAsync(CancellationToken cancellationToken)
+    {
+        int seen = StatusCount;
+        await WriteAsync(FanControllerProtocol.FindFans(), cancellationToken).ConfigureAwait(false);
+        await WriteAsync(FanControllerProtocol.ReportEverySecond(), cancellationToken).ConfigureAwait(false);
+        await WaitForStatusAsync(seen, TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Sets all three channels (see <see cref="FanControllerProtocol.SetDuties"/>).</summary>
     public Task SetDutiesAsync(IReadOnlyList<int> duties, CancellationToken cancellationToken) =>
         WriteAsync(FanControllerProtocol.SetDuties(duties), cancellationToken);

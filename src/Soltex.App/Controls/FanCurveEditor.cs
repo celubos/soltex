@@ -49,7 +49,9 @@ public sealed class FanCurveEditor : FrameworkElement
     private double? now;
     private string subject = "Fan";
     private int selected, hovered = -1, dragging = -1;
-    private bool changedDuringDrag;
+    private bool changedDuringDrag, dragMoving;
+    private Point dragStart;
+    private CurvePoint dragOrigin = new(20, 25);
 
     public FanCurveEditor()
     {
@@ -116,6 +118,9 @@ public sealed class FanCurveEditor : FrameworkElement
     private static double DutyAt(double y, Rect area) => 100 - Math.Clamp((y - area.Top) / area.Height, 0, 1) * 100;
     private Point HandlePoint(int index, Rect area) => new(X(points[index].Temperature, area), Y(points[index].Duty, area));
     private bool IsFixed(int index) => index == points.Count - 1;
+
+    /// <summary>Where a point is drawn (tests press on it).</summary>
+    internal Point PointAt(int index) => HandlePoint(index, PlotArea);
 
     private int HitTest(Point point)
     {
@@ -316,10 +321,47 @@ public sealed class FanCurveEditor : FrameworkElement
         if (hit < 0) return;
         Select(hit);
         if (IsFixed(hit)) return;
-        dragging = hit;
-        changedDuringDrag = false;
+        BeginDrag(hit, position);
         CaptureMouse();
         e.Handled = true;
+    }
+
+    /// <summary>How far the pointer must move before a press on a point becomes a drag; a click only selects.</summary>
+    internal const double DragThreshold = 4;
+
+    /// <summary>A press on a point: nothing moves until the pointer travels <see cref="DragThreshold"/>.</summary>
+    internal void BeginDrag(int index, Point start)
+    {
+        dragging = index;
+        dragStart = start;
+        dragOrigin = points[index];
+        dragMoving = false;
+        changedDuringDrag = false;
+    }
+
+    /// <summary>
+    /// The pointer moved while pressed: the point follows the pointer's travel from where it was pressed (not the pointer
+    /// itself, so pressing a little off its centre doesn't make it jump).
+    /// </summary>
+    internal void DragTo(Point position)
+    {
+        if (dragging < 0) return;
+        Vector travel = position - dragStart;
+        if (!dragMoving && travel.Length < DragThreshold) return;
+        dragMoving = true;
+        Rect area = PlotArea;
+        Point target = new Point(X(dragOrigin.Temperature, area), Y(dragOrigin.Duty, area)) + travel;
+        if (Move(dragging, (int)Math.Round(TemperatureAt(target.X, area)), (int)Math.Round(DutyAt(target.Y, area)))) changedDuringDrag = true;
+    }
+
+    /// <summary>The press ended: saves when the drag changed the curve.</summary>
+    internal void EndDrag()
+    {
+        if (dragging < 0) return;
+        dragging = -1;
+        InvalidateVisual();
+        if (changedDuringDrag) Completed();
+        changedDuringDrag = false;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -328,8 +370,7 @@ public sealed class FanCurveEditor : FrameworkElement
         Point position = e.GetPosition(this);
         if (dragging >= 0 && e.LeftButton == MouseButtonState.Pressed)
         {
-            Rect area = PlotArea;
-            if (Move(dragging, (int)Math.Round(TemperatureAt(position.X, area)), (int)Math.Round(DutyAt(position.Y, area)))) changedDuringDrag = true;
+            DragTo(position);
             return;
         }
         int hit = HitTest(position);
@@ -346,17 +387,14 @@ public sealed class FanCurveEditor : FrameworkElement
     {
         base.OnMouseLeftButtonUp(e);
         if (dragging < 0) return;
-        dragging = -1;
+        EndDrag();
         ReleaseMouseCapture();
-        InvalidateVisual();
-        if (changedDuringDrag) Completed();
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
-        if (dragging >= 0 && changedDuringDrag) Completed();
-        dragging = -1;
+        EndDrag();
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)

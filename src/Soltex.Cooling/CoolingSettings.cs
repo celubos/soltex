@@ -22,6 +22,8 @@ public sealed record CoolingSettings
     /// <summary>The cooling helper drives the motherboard's fan headers from the processor temperature.</summary>
     public bool ControlBoardFans { get; init; }
     public FanCurve BoardCurve { get; init; } = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.BoardFans, CurveSource.Processor);
+    /// <summary>The helper also drives headers that report no speed (fans on a hub that doesn't report theirs).</summary>
+    public bool BoardIncludeSilent { get; init; }
     /// <summary>The temperature the case fans follow.</summary>
     public CurveSource CaseSource { get; init; } = CurveSource.Coolant;
     /// <summary>The case fans' duty when Soltex stops driving them.</summary>
@@ -30,7 +32,7 @@ public sealed record CoolingSettings
     public static CoolingSettings Default { get; } = new();
 
     /// <summary>What the cooling helper is asked to do.</summary>
-    public Board.BoardConfig BoardConfig() => new(ControlBoardFans, SafeCurve(CoolingTarget.BoardFans), []);
+    public Board.BoardConfig BoardConfig() => new(ControlBoardFans, SafeCurve(CoolingTarget.BoardFans), [], BoardIncludeSilent);
 
     /// <summary>The curve that drives <paramref name="target"/>, before safety limits.</summary>
     public FanCurve CurveFor(CoolingTarget target) => target switch

@@ -248,6 +248,36 @@ internal static class CoolingChecks
         True(coolers.Board.Violations.Count == 0, string.Join(" ", coolers.Board.Violations));
     }
 
+    public static void CurveClickSelectsAndDragMoves()
+    {
+        Coolers coolers = new();
+        using PageShell shell = new(coolingFactory: coolers.Create);
+        CoolingPage page = shell.Open<CoolingPage>(Destination.Cooling);
+        page.CurveTabs.SelectedIndex = 1;
+        Pump();
+        FanCurveEditor editor = page.Editor;
+        CoolingSettings before = shell.Services.Settings.Current.Cooling;
+        int saves = 0;
+        editor.EditCompleted += (_, _) => saves++;
+        Point center = editor.PointAt(1);
+        // A press a little off the point's centre, with the hand moving a pixel or two: a click, nothing moves.
+        Point press = center + new Vector(3, -3);
+        editor.BeginDrag(1, press);
+        editor.DragTo(press + new Vector(2, 1));
+        editor.EndDrag();
+        Pump();
+        True(saves == 0 && shell.Services.Settings.Current.Cooling.Equals(before) && editor.Points[1] == before.RadiatorCurve.Points[1],
+            "A click moved the point it selected.");
+        // A real drag moves the point by the pointer's travel, not to the pointer.
+        editor.BeginDrag(1, press);
+        editor.DragTo(press + new Vector(0, -40));
+        editor.EndDrag();
+        Pump();
+        True(saves == 1 && editor.Points[1].Duty > before.RadiatorCurve.Points[1].Duty && editor.Points[1].Temperature == before.RadiatorCurve.Points[1].Temperature,
+            "A drag up did not raise the point (and only that).");
+        True(shell.Services.Settings.Current.Cooling.RadiatorCurve.Points[1] == editor.Points[1], "The drag was not saved.");
+    }
+
     private static void Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None)
     {
         // Keyboard.Modifiers reads the real keyboard, so Shift steps are pressed as five plain steps.

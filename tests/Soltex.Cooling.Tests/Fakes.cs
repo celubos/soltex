@@ -105,12 +105,18 @@ internal sealed class FakeFanController : FakeDevice
 {
     public override HidDeviceInfo Info { get; } = new(@"\\?\hid#vid_1e71&pid_201f#fake", 0x1E71, 0x201F, 0x0107, "NZXT RGB & Fan Controller", 64, 64, 0xFF00, 1);
     public int[] Duty { get; } = [25, 25, 25];
-    public byte[] Kinds { get; } = [2, 2, 0];
+    public byte[] Kinds { get; private set; } = [2, 2, 0];
+    /// <summary>The fan types a fan search finds (a fan plugged in since the controller last looked), or null for no change.</summary>
+    public byte[]? AfterSearch { get; set; }
 
     protected override void Handle(byte[] report)
     {
         if (report.Length >= 2 && report[0] == 0x60 && report[1] == 0x02) Streams = true;
-        if (report.Length >= 2 && report[0] == 0x60 && report[1] == 0x03) { Duty[0] = Duty[1] = Duty[2] = 40; }
+        if (report.Length >= 2 && report[0] == 0x60 && report[1] == 0x03)
+        {
+            Duty[0] = Duty[1] = Duty[2] = 40;
+            if (AfterSearch is { } found) Kinds = found;
+        }
         if (report.Length > 0 && report[0] == 0x62)
         {
             if (report.Length < 6 || report[1] != 0x01) { Violations.Add("Malformed duty report."); return; }
