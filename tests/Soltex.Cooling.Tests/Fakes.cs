@@ -59,8 +59,13 @@ internal sealed class FakeKraken : FakeDevice
     public byte[] Pump { get; set; } = Enumerable.Repeat((byte)70, 40).ToArray();
     public byte[] Fans { get; set; } = Enumerable.Repeat((byte)50, 40).ToArray();
 
+    /// <summary>Lost power since anything started it: it answers nothing until it gets the start messages.</summary>
+    public bool Cold { get; set; }
+
     protected override void Handle(byte[] report)
     {
+        if (report.Length >= 2 && report[0] == 0x70 && report[1] == 0x01) { Cold = false; Streams = true; }
+        if (Cold) return;
         if (report.Length >= 2 && report[0] == 0x74 && report[1] == 0x01) Pending.Writer.TryWrite(StatusReport(asked: true));
         if (report.Length > 0 && report[0] == 0x72)
         {

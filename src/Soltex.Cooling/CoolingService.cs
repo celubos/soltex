@@ -55,7 +55,8 @@ public sealed record CoolingSnapshot(
 public sealed class CoolingService : IAsyncDisposable
 {
     private static readonly TimeSpan DiscoveryInterval = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan ConflictInterval = TimeSpan.FromSeconds(60);
+    /// <summary>How often other programs are looked for: often while the page is open, rarely otherwise (it starts schtasks).</summary>
+    private static readonly TimeSpan ConflictIntervalWatching = TimeSpan.FromSeconds(30), ConflictInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan PumpStopLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan FanStopLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(4);
@@ -179,7 +180,7 @@ public sealed class CoolingService : IAsyncDisposable
             CoolingSettings current = Settings;
             DateTimeOffset now = time.GetUtcNow();
             // Conflicts first: a device found while another program sets it is opened read-only.
-            if (lastConflictCheck is null || now - lastConflictCheck >= ConflictInterval)
+            if (lastConflictCheck is null || now - lastConflictCheck >= (watching ? ConflictIntervalWatching : ConflictInterval))
             {
                 found = await Task.Run(conflicts.Find, cancellationToken).ConfigureAwait(false);
                 lastConflictCheck = now;
@@ -222,6 +223,8 @@ public sealed class CoolingService : IAsyncDisposable
                 krakenStarted = false;
                 stored = null;
                 driftCount = 0;
+                krakenGaveUp = false;
+                restores.Clear();
             }
             catch (IOException error) { Trace.WriteLine("The Kraken could not be opened: " + error.Message); }
         }
@@ -240,7 +243,16 @@ public sealed class CoolingService : IAsyncDisposable
     private async Task<KrakenReading?> StepKrakenAsync(CoolingSettings current, bool blocked, DateTimeOffset now, List<CoolingProblem> problems, CancellationToken cancellationToken)
     {
         if (kraken is not { } cooler) return null;
-        try { await cooler.RefreshAsync(cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            // After a power loss the cooler reports nothing until it is started; start it before judging its sensor.
+            if (current.ControlKraken && !blocked && !krakenStarted)
+            {
+                await cooler.StartReportingAsync(cancellationToken).ConfigureAwait(false);
+                krakenStarted = true;
+            }
+            await cooler.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
         catch (IOException) { }
         KrakenStatus? status = cooler.Fresh ? cooler.Status : null;
         double? coolant = status?.Coolant;
@@ -286,11 +298,6 @@ public sealed class CoolingService : IAsyncDisposable
             {
                 try
                 {
-                    if (!krakenStarted)
-                    {
-                        await cooler.StartReportingAsync(cancellationToken).ConfigureAwait(false);
-                        krakenStarted = true;
-                    }
                     await cooler.StoreCurvesAsync(desired.Pump, desired.Fans, cancellationToken).ConfigureAwait(false);
                     stored = desired;
                     storedAt = now;

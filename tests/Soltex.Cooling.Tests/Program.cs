@@ -31,6 +31,7 @@ List<(string Name, Func<Task> Test)> tests =
     ("Curves changed by something else are restored, then Soltex gives up", DriftIsRestoredThenGivenUpAsync),
     ("An unplugged Kraken is found again and gets its curves back", UnpluggedKrakenRecoversAsync),
     ("A silent fan controller is set up only when Soltex may write", SilentControllerSetupAsync),
+    ("A Kraken that lost power is started before its sensor is judged", ColdKrakenIsStartedFirstAsync),
     ("Scheduled tasks that run liquidctl are found, directly or through a script", TaskConflictsAreFoundAsync),
     ("Script paths are read from task command lines", ScriptsAreReadFromCommandLinesAsync)
 ];
@@ -468,6 +469,22 @@ static async Task SilentControllerSetupAsync()
     rig.AssertSafe();
 }
 
+static async Task ColdKrakenIsStartedFirstAsync()
+{
+    await using (Rig reading = await Rig.CreateAsync(CoolingSettings.Default, watching: true, coldKraken: true))
+    {
+        await reading.StepsAsync(2);
+        Equal(0, reading.Kraken.Changes().Length); // control off: it is only asked, never started
+    }
+    CoolingSettings settings = CoolingSettings.Default with { ControlKraken = true };
+    await using Rig rig = await Rig.CreateAsync(settings, coldKraken: true);
+    await rig.StepsAsync(2);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    True(!rig.Kraken.Pump.All(d => d == 100), "A cold Kraken was sent to full speed instead of being started.");
+    Equal(ControlState.Following, rig.Service.Snapshot.Kraken?.State);
+    rig.AssertSafe();
+}
+
 static Task TaskConflictsAreFoundAsync()
 {
     const string listing = """
@@ -552,9 +569,9 @@ internal sealed class Rig : IAsyncDisposable
     public required FakeConflicts Conflicts { get; init; }
     public required ManualTime Time { get; init; }
 
-    public static Task<Rig> CreateAsync(CoolingSettings settings, bool watching = false, bool conflict = false, bool fansStream = true)
+    public static Task<Rig> CreateAsync(CoolingSettings settings, bool watching = false, bool conflict = false, bool fansStream = true, bool coldKraken = false)
     {
-        FakeKraken kraken = new();
+        FakeKraken kraken = new() { Cold = coldKraken, Streams = !coldKraken };
         FakeFanController fans = new() { Streams = fansStream };
         FakeGraphics graphics = new();
         FakeConflicts conflicts = new();
