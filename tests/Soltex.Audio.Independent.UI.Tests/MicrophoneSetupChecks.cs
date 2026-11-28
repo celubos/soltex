@@ -54,6 +54,10 @@ internal static class MicrophoneSetupChecks
         foreach (MicrophoneSound sound in new[] { MicrophoneSound.Natural, MicrophoneSound.Broadcast, MicrophoneSound.NoisyRoom })
             check(MicrophoneSetup.ApplySound(sound, new DspSettings()).Limiter.Enabled, sound + " chosen now turns the safety limiter on");
         check(!MicrophoneSetup.ApplySound(MicrophoneSound.Clean, new DspSettings()).Limiter.Enabled, "Clean keeps the plain clipping guard");
+        // A first setup on a two-input interface starts on input 1 (a voice on one input would otherwise be one-sided).
+        check(MicrophoneSetup.SuggestInput("Analogue 1 + 2 (Focusrite USB Audio)") == 0 && MicrophoneSetup.SuggestInput("Analog 1+2 (USB Audio Interface)") == 0
+            && MicrophoneSetup.SuggestInput("Microphone (USB2.0 Device)") is null && MicrophoneSetup.SuggestInput("Analogue 11 + 12 (Focusrite USB Audio)") is null
+            && MicrophoneSetup.SuggestInput(null) is null, "Only a two-input interface's inputs 1 + 2 suggest input 1");
 
         // Noisy room uses neural noise removal at full strength now, and nothing that only handled steady noise.
         DspSettings noisy = MicrophoneSetup.ApplySound(MicrophoneSound.NoisyRoom, new DspSettings());

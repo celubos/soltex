@@ -221,13 +221,16 @@ public sealed partial class IndependentMixerWorkspace : UserControl, IAsyncDispo
     private void UpdateChoices(ObservableCollection<IndependentEndpointChoice> choices, bool capture, string? retained)
     {
         List<IndependentEndpointChoice> wanted = [new("", "Choose a device…")];
-        var eligible = endpoints.Where(e => e.IsCapture == capture && !e.Name.Contains("Sonar", StringComparison.OrdinalIgnoreCase)).ToArray();
+        // Only devices that are connected, plus the one this channel already uses (so an unplugged device still shows as the
+        // choice). Windows keeps every jack it has ever seen ("Rear Pink In", "Side"); listing them all hides the real ones.
+        var eligible = endpoints.Where(e => e.IsCapture == capture && !e.Name.Contains("Sonar", StringComparison.OrdinalIgnoreCase)
+            && (e.IsActive || string.Equals(e.Id, retained, StringComparison.OrdinalIgnoreCase))).ToArray();
         // A narrow strip's closed box shows the device's own name ("Headphones"); the list and tooltip keep the full one.
-        string[] compact = eligible.Select(e => DeviceNames.WithoutHardware(e.Name) + DuplicateSuffix(eligible, e) + (e.IsActive ? "" : " (unavailable)")).ToArray();
+        string[] compact = eligible.Select(e => DeviceNames.WithoutHardware(e.Name) + DuplicateSuffix(eligible, e) + (e.IsActive ? "" : " (not connected)")).ToArray();
         for (int i = 0; i < eligible.Length; i++)
         {
             HostEndpoint endpoint = eligible[i];
-            wanted.Add(new(endpoint.Id, IndependentEndpointChoice.Describe(endpoint, DuplicateSuffix(eligible, endpoint)) + (endpoint.IsActive ? "" : " (unavailable)"))
+            wanted.Add(new(endpoint.Id, IndependentEndpointChoice.Describe(endpoint, DuplicateSuffix(eligible, endpoint)) + (endpoint.IsActive ? "" : " (not connected)"))
             { CompactLabel = compact.Count(c => c == compact[i]) > 1 ? null : compact[i] });
         }
         if (!string.IsNullOrWhiteSpace(retained) && wanted.All(c => c.Id != retained)) wanted.Add(new(retained, "Saved device (not connected)"));
@@ -360,6 +363,10 @@ public sealed partial class IndependentMixerWorkspace : UserControl, IAsyncDispo
         finally { operations.Release(); }
     }
     public async Task ToggleMasterMuteAsync() { MasterMute.IsChecked = MasterMute.IsChecked != true; levels.Stop(); await ApplyLevelsAsync(); }
+
+    /// <summary>True when a playback channel is on and has an output: switching the computer's output should move it too.</summary>
+    public bool HasPlaybackRoutes => ready && !disposed &&
+        confirmed.Channels.Any(c => c.Enabled && c.Bus != AudioBus.Microphone && c.RenderEndpointId is not null);
 
     public Task SelectPlaybackOutputAsync(string endpointId)
     {

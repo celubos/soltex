@@ -138,6 +138,7 @@ public partial class MicrophonePathView : UserControl
             ProcessingText.Text = "";
             InputMeter.Level = OutputMeter.Level = -1;
             CopyName.Visibility = Visibility.Collapsed;
+            UseEverywhere.Visibility = Visibility.Collapsed;
             TestButton.IsEnabled = StartStopButton.IsEnabled = ChangeButton.IsEnabled = SoundButton.IsEnabled = false;
             return;
         }
@@ -157,6 +158,7 @@ public partial class MicrophonePathView : UserControl
         ReceivingName.Text = model.ReceivingInputName ?? "Not available";
         ReceivingDetail.Text = model.ReceivingDetail;
         CopyName.Visibility = model.ReceivingInputName is null ? Visibility.Collapsed : Visibility.Visible;
+        UseEverywhere.Visibility = model.ReceivingEndpointId is null ? Visibility.Collapsed : Visibility.Visible;
         if (copiedName is not null && copiedName != model.ReceivingInputName) ResetCopyButton();
 
         bool live = model.State is MicrophonePathState.Running or MicrophonePathState.Muted;
@@ -347,10 +349,12 @@ public partial class MicrophonePathView : UserControl
         MicrophoneChoice.ItemsSource = microphones;
         MicrophoneChoice.SelectedItem = microphones.FirstOrDefault(m => m.Id == MicrophoneSetup.SuggestMicrophone(microphones, current.CaptureEndpointId));
         InputChoice.ItemsSource = MicrophoneSetup.Inputs;
-        InputChoice.SelectedItem = MicrophoneSetup.Inputs.FirstOrDefault(i => i.Channel == current.Dsp.InputChannel) ?? MicrophoneSetup.Inputs[0];
         DestinationChoice.ItemsSource = destinations;
         DestinationChoice.SelectedItem = destinations.FirstOrDefault(d => d.Id == MicrophoneSetup.SuggestDestination(destinations, current.RenderEndpointId));
         bool firstSetup = current.CaptureEndpointId is null || current.RenderEndpointId is null || !current.Enabled;
+        // A first setup on a two-input interface starts on input 1; a saved setup keeps its own choice.
+        int? input = firstSetup ? MicrophoneSetup.SuggestInput((MicrophoneChoice.SelectedItem as SetupEndpointOption)?.Label) : current.Dsp.InputChannel;
+        InputChoice.SelectedItem = MicrophoneSetup.Inputs.FirstOrDefault(i => i.Channel == input) ?? MicrophoneSetup.Inputs[0];
         MicrophoneSound sound = firstSetup ? MicrophoneSound.Natural : MicrophoneSetup.Identify(current.Dsp);
         List<MicrophoneSoundChoice> sounds = [.. MicrophoneSetup.Sounds];
         if (sound == MicrophoneSound.Custom) sounds.Insert(0, MicrophoneSetup.Custom);
@@ -476,6 +480,30 @@ public partial class MicrophonePathView : UserControl
             return false;
         }
         finally { busy = false; Render(source.Latest); }
+    }
+
+    /// <summary>Replaceable for tests: makes a capture device the Windows default for every role; null when it worked.</summary>
+    public Func<string, Task<string?>> MakeDefaultMicrophone { get; set; } = async id =>
+    {
+        await using Soltex.Audio.AudioDeviceService devices = new();
+        return await devices.SetDefaultAsync(Soltex.Audio.AudioEndpointDirection.Capture, id);
+    };
+
+    private async void UseEverywhere_Click(object sender, RoutedEventArgs e) => await UseEverywhereAsync();
+
+    /// <summary>Makes the cable apps hear the processed voice on the Windows default microphone.</summary>
+    internal async Task<bool> UseEverywhereAsync()
+    {
+        if (model?.ReceivingEndpointId is not { } id || model.ReceivingInputName is not { } name) return false;
+        UseEverywhere.IsEnabled = false;
+        try
+        {
+            string? problem = await MakeDefaultMicrophone(id);
+            if (problem is null) ShowTest("Success", "Apps now hear your processed voice", "“" + name + "” is the Windows default microphone. Apps with their own choice, such as Discord, pick it in their voice settings.");
+            else ShowTest("Critical", "The default microphone was not changed", problem);
+            return problem is null;
+        }
+        finally { UseEverywhere.IsEnabled = true; }
     }
 
     private void CopyName_Click(object sender, RoutedEventArgs e)

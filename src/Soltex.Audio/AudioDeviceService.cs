@@ -88,6 +88,13 @@ public sealed class AudioDeviceService : IAsyncDisposable
         string beforeEndpointId, string afterEndpointId, bool dryRun = true) =>
         Enqueue(() => RestoreDefault(direction, role, beforeEndpointId, afterEndpointId, dryRun));
 
+    /// <summary>
+    /// Makes an active device the Windows default for every role (apps, media and calls), as picking it in the Windows
+    /// volume flyout does. Returns null when Windows confirms it, or why it did not change.
+    /// </summary>
+    public Task<string?> SetDefaultAsync(AudioEndpointDirection direction, string endpointId) =>
+        Enqueue(() => SetDefault(direction, endpointId));
+
     public Task<AudioEndpointRestoreResult> RestoreEndpointAsync(AudioEndpoint before, AudioEndpoint after,
         string operation, bool dryRun = true) => Enqueue(() =>
     {
@@ -477,6 +484,33 @@ public sealed class AudioDeviceService : IAsyncDisposable
             Release(Meter); Release(Device);
         }
     }
+    private string? SetDefault(AudioEndpointDirection direction, string endpointId)
+    {
+        if (!Enum.IsDefined(direction) || _enumerator is null || string.IsNullOrWhiteSpace(endpointId)) return "Windows audio is unavailable.";
+        if (!Capture().Endpoints.Any(e => e.Direction == direction && e.State == AudioEndpointState.Active &&
+                string.Equals(e.EndpointId, endpointId, StringComparison.OrdinalIgnoreCase)))
+            return "That device isn't connected right now.";
+        object? policyObject = null;
+        try
+        {
+            policyObject = new PolicyConfigObject();
+            IPolicyConfig policy = (IPolicyConfig)policyObject;
+            foreach (AudioDeviceRole role in Enum.GetValues<AudioDeviceRole>())
+            {
+                int hr = policy.SetDefaultEndpoint(endpointId, (DeviceRole)role);
+                if (hr != CoreAudio.Ok) return $"Windows did not switch the device (0x{hr:X8}).";
+            }
+            bool confirmed = Capture().Defaults.Where(d => d.Direction == direction)
+                .All(d => string.Equals(d.EndpointId, endpointId, StringComparison.OrdinalIgnoreCase));
+            return confirmed ? null : "Windows accepted the change but still reports another default.";
+        }
+        catch (Exception exception) when (exception is COMException or InvalidCastException)
+        {
+            return "Windows' device switch is unavailable: " + exception.Message;
+        }
+        finally { Release(policyObject); }
+    }
+
     private AudioDefaultRestoreResult RestoreDefault(AudioEndpointDirection direction, AudioDeviceRole role,
         string beforeEndpointId, string afterEndpointId, bool dryRun)
     {

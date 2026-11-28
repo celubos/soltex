@@ -26,6 +26,8 @@ public sealed record MicrophonePathModel(
     float? OutputPeak)
 {
     public string? CaptureEndpointId { get; init; }
+    /// <summary>The capture side of the destination cable: what apps pick to hear the processed voice.</summary>
+    public string? ReceivingEndpointId { get; init; }
     public int? InputChannel { get; init; }
     public bool CanTest => CaptureEndpointId is not null && SourceAvailable;
 }
@@ -48,7 +50,7 @@ public static class MicrophonePath
         string destinationName = destination?.Name ?? (channel?.RenderEndpointId is null ? "No destination chosen" : "Destination not available");
         string receivingName = receiving?.Name ?? "";
         string receivingDetail = receiving is not null
-            ? "Choose this as the microphone in Discord, OBS, Teams or a game"
+            ? "Use everywhere makes it the Windows default; apps with their own microphone choice, such as Discord, pick it there"
             : destination is null ? "Pick a virtual cable as the destination" :
               "This destination is a speaker or headset, so apps cannot pick it as a microphone. Choose a virtual cable to use your voice in other apps.";
 
@@ -61,6 +63,7 @@ public static class MicrophonePath
             destinationName, destination is not null, receiving?.Name, receivingDetail, inputPeak, outputPeak)
         {
             CaptureEndpointId = source?.Id,
+            ReceivingEndpointId = receiving?.Id,
             InputChannel = channel?.Dsp.InputChannel
         };
     }

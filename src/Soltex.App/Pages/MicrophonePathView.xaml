@@ -116,8 +116,13 @@
                     </DockPanel>
                     <TextBlock x:Name="ReceivingName" Style="{StaticResource StepName}" FontSize="15" />
                     <TextBlock x:Name="ReceivingDetail" Style="{StaticResource Shell.Secondary}" FontSize="12" Margin="0,2,0,10" />
-                    <Button x:Name="CopyName" Content="Copy name" HorizontalAlignment="Left" Click="CopyName_Click"
-                            AutomationProperties.Name="Copy the microphone name other apps use" />
+                    <WrapPanel>
+                        <Button x:Name="UseEverywhere" Content="Use everywhere" Margin="0,0,8,6" Click="UseEverywhere_Click"
+                                ToolTip="Makes it the Windows default microphone, so every app that follows Windows hears your processed voice"
+                                AutomationProperties.Name="Make this the Windows default microphone" />
+                        <Button x:Name="CopyName" Content="Copy name" Margin="0,0,0,6" Click="CopyName_Click"
+                                AutomationProperties.Name="Copy the microphone name other apps use" />
+                    </WrapPanel>
                 </StackPanel>
             </Border>
         </audio:AdaptiveGrid>

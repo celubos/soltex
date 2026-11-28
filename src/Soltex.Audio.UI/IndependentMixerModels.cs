@@ -13,8 +13,9 @@ public sealed record IndependentEndpointChoice(string Id, string Label)
     public string Compact => CompactLabel ?? Label;
     /// <summary>What a screen reader announces for the list item.</summary>
     public override string ToString() => Label;
+    /// <summary>The device's name as Windows shows it; a virtual cable says so, since its two ends are easy to mix up.</summary>
     internal static string Describe(HostEndpoint endpoint, string nameSuffix = "") => endpoint.Name + nameSuffix +
-        (endpoint.IsCapture ? " · input" : endpoint.TransportId is null ? " · playback output" : " · virtual return");
+        (endpoint.TransportId is null ? "" : " (virtual cable)");
 }
 
 public sealed class IndependentMixerChannel : INotifyPropertyChanged

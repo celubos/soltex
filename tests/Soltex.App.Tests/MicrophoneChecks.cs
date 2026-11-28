@@ -109,6 +109,11 @@ internal static class MicrophoneChecks
             Program.True(view.CopyName.Visibility == Visibility.Visible && view.TestButton.IsEnabled && (string)view.StartStopButton.Content == "Start audio",
                 "A stopped, configured path must offer copy, test and start.");
             Program.True(view.StateText.Text == "Stopped", "A stopped path must say Stopped, not " + view.StateText.Text);
+            // One click makes the cable apps hear the processed voice the Windows default microphone.
+            string? madeDefault = null;
+            view.MakeDefaultMicrophone = id => { madeDefault = id; return Task.FromResult<string?>(null); };
+            Program.True(view.UseEverywhere.Visibility == Visibility.Visible && Wait(view.UseEverywhereAsync()) && madeDefault is not null
+                && madeDefault == view.Model?.ReceivingEndpointId, "Use everywhere must make the cable's microphone side the Windows default: " + madeDefault);
 
             MicrophoneTestResult? result = Wait(view.RunTestAsync(TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(40)));
             Program.True(result?.Verdict == MicrophoneTestVerdict.OneSideOnly && result.LoudestInput == 1,
@@ -189,8 +194,9 @@ internal static class MicrophoneChecks
             Pump();
             Program.True(view.IsSetupOpen && view.MicrophoneChoice.SelectedItem is SetupEndpointOption { Id: "interface" } &&
                 view.DestinationChoice.SelectedItem is SetupEndpointOption { Id: "cable-in" } &&
-                view.SoundChoice.SelectedItem is MicrophoneSoundChoice { Sound: MicrophoneSound.Natural },
-                "First setup must suggest the physical microphone, the cable and Natural voice.");
+                view.SoundChoice.SelectedItem is MicrophoneSoundChoice { Sound: MicrophoneSound.Natural } &&
+                view.InputChoice.SelectedItem is MicrophoneInputOption { Channel: 0 },
+                "First setup must suggest the physical microphone, input 1 of a two-input interface, the cable and Natural voice.");
             Program.True(view.MicrophoneChoice.Items.Count == 2, "Sonar and cable outputs must not be offered as the microphone.");
             Program.True(view.DestinationHint.Text.Contains("CABLE Output (VB-Audio Virtual Cable)", StringComparison.Ordinal),
                 "The setup must name the input other apps will choose.");
@@ -198,15 +204,15 @@ internal static class MicrophoneChecks
 
             Program.True(Wait(view.SaveSetupAsync()), "Saving a valid setup failed.");
             HostChannelProfile saved = source.Saved.Single();
-            Program.True(saved is { Enabled: true, CaptureEndpointId: "interface", RenderEndpointId: "cable-in" } && saved.Dsp.InputChannel is null &&
+            Program.True(saved is { Enabled: true, CaptureEndpointId: "interface", RenderEndpointId: "cable-in" } && saved.Dsp.InputChannel == 0 &&
                 MicrophoneSetup.Identify(saved.Dsp) == MicrophoneSound.Natural, "The saved channel does not match the choices.");
             Program.True(source.Starts == 0, "Saving the setup must never start audio.");
             Program.True(!view.IsSetupOpen && view.StateText.Text == "Stopped" && view.ReceivingName.Text == "CABLE Output (VB-Audio Virtual Cable)",
                 "After saving, the card must show the stopped route and the receiving name.");
 
             MicrophoneTestResult? result = Wait(view.RunTestAsync(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(40)));
-            Program.True(result?.Verdict == MicrophoneTestVerdict.OneSideOnly && view.FixButton.Visibility == Visibility.Visible &&
-                (string)view.FixButton.Content == "Use input 2 only", "A one-sided voice must offer the one-click input fix.");
+            Program.True(result?.Verdict is MicrophoneTestVerdict.OneSideOnly or MicrophoneTestVerdict.WrongInput && view.FixButton.Visibility == Visibility.Visible &&
+                (string)view.FixButton.Content == "Use input 2 only", "A voice on input 2 must offer the one-click input fix: " + result?.Verdict);
             SaveRender(window, "mic-test-offers-fix-dark");
             Program.True(Wait(view.ApplyTestFixAsync()), "The input fix was not saved.");
             Program.True(source.Saved[^1].Dsp.InputChannel == 1 && source.Saved[^1].CaptureEndpointId == "interface" &&
@@ -366,6 +372,66 @@ internal static class MicrophoneChecks
             SaveRender(window, "processing-editor-noise-removal");
         }
         finally { window.Close(); }
+    }
+
+    public static void SoundTabListsRealDevicesAndFollowsSonar()
+    {
+        static Soltex.Audio.AudioEndpoint Device(string id, string name, Soltex.Audio.AudioEndpointDirection direction, Soltex.Audio.AudioEndpointState state = Soltex.Audio.AudioEndpointState.Active) =>
+            new(name, direction, state, false, 0.5, false) { EndpointId = id, FullName = name };
+        Soltex.Audio.AudioEndpointDirection render = Soltex.Audio.AudioEndpointDirection.Render, capture = Soltex.Audio.AudioEndpointDirection.Capture;
+        Soltex.Audio.AudioEndpoint[] endpoints =
+        [
+            Device("phones", "Headphones (MOMENTUM 5)", render), Device("speakers", "Speakers (USB2.0 Device)", render),
+            Device("monitor", "LG ULTRAGEAR+ (NVIDIA High Definition Audio)", render), Device("game", "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)", render),
+            Device("cable", "CABLE Input (VB-Audio Virtual Cable)", render), Device("side", "Side (Realtek High Definition Audio)", render, Soltex.Audio.AudioEndpointState.Unplugged),
+            Device("focusrite", "Analogue 1 + 2 (Focusrite USB Audio)", capture), Device("sonarmic", "SteelSeries Sonar - Microphone (SteelSeries Sonar Virtual Audio Device)", capture),
+            Device("cableout", "CABLE Output (VB-Audio Virtual Cable)", capture),
+        ];
+        static Soltex.Audio.AudioDefaultEndpoint[] Defaults(string output, string input) =>
+            [.. Enum.GetValues<Soltex.Audio.AudioDeviceRole>().SelectMany(r => new[] {
+                new Soltex.Audio.AudioDefaultEndpoint(Soltex.Audio.AudioEndpointDirection.Render, r, output, 0),
+                new Soltex.Audio.AudioDefaultEndpoint(Soltex.Audio.AudioEndpointDirection.Capture, r, input, 0) })];
+        Soltex.Audio.AudioDeviceSnapshot Snapshot(string output, string input) => new(DateTimeOffset.UtcNow, endpoints, Defaults(output, input), Soltex.Audio.AudioObservationState.Current, [], true);
+
+        Program.True(SoundView.Choices(Snapshot("phones", "focusrite"), render).Select(c => c.Id).SequenceEqual(["phones", "monitor", "speakers"]),
+            "Output must list connected physical devices only (no Sonar channel, cable or unplugged jack), by name.");
+        Program.True(SoundView.Choices(Snapshot("phones", "focusrite"), capture).Select(c => c.Id).SequenceEqual(["focusrite"]), "Input must list physical microphones only.");
+        Program.True(SoundView.GlyphFor("Headphones (MOMENTUM 5)", render) == "\uE7F6" && SoundView.GlyphFor("LG ULTRAGEAR+ (NVIDIA High Definition Audio)", render) == "\uE7F4"
+            && SoundView.GlyphFor("Speakers (USB2.0 Device)", render) == "\uE767", "Each output needs an icon for what it is.");
+
+        SoundView view = new() { Sonar = new FakeSonar("phones", "focusrite") };
+        Window window = Host(new System.Windows.Controls.ScrollViewer { Content = view });
+        try
+        {
+            // Windows plays through Sonar: the list shows the device Sonar uses, and says so.
+            view.SonarConnected = true;
+            view.Show(Snapshot("game", "sonarmic"));
+            Pump();
+            Program.True(view.OutputChoice.SelectedItem is SoundView.DeviceChoice { Id: "phones" } && view.InputChoice.SelectedItem is SoundView.DeviceChoice { Id: "focusrite" },
+                "Through Sonar, the lists must show Sonar's own output and microphone.");
+            Program.True(view.OutputRouteNote.IsVisible && view.OutputRouteNote.Text.Contains("SteelSeries Sonar", StringComparison.Ordinal), "The route through Sonar must be said.");
+            // Sonar not answering: Windows' default is a virtual device; nothing is shown as chosen and the way out is said.
+            view.SonarConnected = false;
+            view.Show(Snapshot("game", "sonarmic"));
+            Pump();
+            Program.True(view.OutputChoice.SelectedItem is null && view.OutputRouteNote.Text.Contains("Pick a device", StringComparison.Ordinal),
+                "Without Sonar, a virtual default must not be shown as a device; the note says to pick one.");
+            // Plain Windows default.
+            view.Show(Snapshot("speakers", "focusrite"));
+            Pump();
+            Program.True(view.OutputChoice.SelectedItem is SoundView.DeviceChoice { Id: "speakers" } && !view.OutputRouteNote.IsVisible, "A physical default is simply the choice.");
+            SaveRender(window, "sound-tab");
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class FakeSonar(string output, string microphone) : SoundView.ISonarRouting
+    {
+        public Task<bool> ConnectAsync() => Task.FromResult(true);
+        public string? OutputId => output;
+        public string? MicrophoneId => microphone;
+        public Task<string?> SelectOutputAsync(string id) => Task.FromResult<string?>(null);
+        public Task<string?> SelectMicrophoneAsync(string id) => Task.FromResult<string?>(null);
     }
 
     public static void SoundEditorPlaysChangesLiveAndPutsThemBack()

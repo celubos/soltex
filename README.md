@@ -53,6 +53,7 @@ Soltex turns off the ads, tips and tracking in Windows, restyles the taskbar, ad
 - Startup apps: choose what starts when you sign in.
 
 **Audio**
+- **Sound**: pick your headphones, speakers or monitor and your microphone from one list each, with volume and a live level. When SteelSeries Sonar is in use it changes Sonar's own output instead.
 - A five-channel mixer (Mic, Game, Chat, Media, Aux) with a game and chat balance, and a separate stream mix.
 - Microphone setup in a few steps, with a 10-second test that tells you which input your voice arrives on.
 - **AI noise removal** ([RNNoise](https://github.com/xiph/rnnoise) by Xiph): keyboards, clicks, fans and room noise drop away while your voice stays, with a strength setting.

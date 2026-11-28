@@ -19,12 +19,14 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
 
     private static readonly SearchEntry[] AllEntries =
     [
-        new("Playback channels: game, chat, media", "Audio › Mixer", Destination.Audio, "playback", "mixer", "volume", "channels", "game chat", "headset", "balance", "sound"),
+        new("Play sound on headphones, speakers or a monitor", "Audio › Sound", Destination.Audio, "sound", "headphones", "headset", "speakers", "output", "output device", "default device", "playback device", "switch audio", "volume", "sound"),
+        new("Choose the microphone apps hear", "Audio › Sound", Destination.Audio, "sound", "microphone", "default microphone", "input device", "recording device", "mic level"),
+        new("Channels: game, chat, media and aux", "Audio › Channels", Destination.Audio, "playback", "mixer", "channels", "game chat", "balance", "virtual cable", "vb-cable"),
         new("Set up and test my microphone", "Audio › Microphone", Destination.Audio, "microphone", "mic", "audio interface", "usb mic", "input", "voice", "discord", "test mic", "cable output", "vb-cable"),
         new("Microphone sound: AI noise removal, curve EQ, gate", "Audio › Microphone", Destination.Audio, "microphone", "noise", "ai noise", "noise removal", "rnnoise", "keyboard noise", "gate", "compressor", "equalizer", "eq", "curve", "suppression", "broadcast", "noisy room", "preset"),
-        new("Stream mix: separate mix for streaming", "Audio › Mixer", Destination.Audio, "stream", "obs", "streaming"),
+        new("Stream mix: separate mix for streaming", "Audio › Channels", Destination.Audio, "stream", "obs", "streaming"),
         new("App volume and output per app", "Audio › Apps", Destination.Audio, "apps", "app volume", "per app", "route app", "volume mixer"),
-        new("Start or stop audio", "Audio › Mixer", Destination.Audio, "playback", "start", "stop audio", "turn on audio"),
+        new("Start or stop audio", "Audio › Channels", Destination.Audio, "playback", "start", "stop audio", "turn on audio"),
         new("SteelSeries Sonar compatibility", "Audio › Sonar", Destination.Audio, "sonar", "steelseries", "gg")
     ];
 
@@ -43,7 +45,8 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
     private PlaybackView? playback;
     private MixerWorkspace? sonar;
     private Task? mixerInitialization, sonarInitialization;
-    private string selected = "playback";
+    private string selected = "sound";
+    private SoundView? sound;
     private bool shown, disposed;
 
     internal AudioPage(ShellContext context)
@@ -52,9 +55,11 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
         // Audio dialogs (stream mix, device order) use the app's theme rather than the standalone audio palette.
         AudioTheme.UseHostResources = true;
         InitializeComponent();
+        // Sound first: picking headphones or a microphone is what most visits are for. Channels (routing apps through
+        // virtual cables with their own processing) is the advanced part, so it comes after the everyday ones.
         tabs = SonarInstalled
-            ? [new("playback", "Mixer"), new("microphone", "Microphone"), new("apps", "Apps"), new("sonar", "Sonar")]
-            : [new("playback", "Mixer"), new("microphone", "Microphone"), new("apps", "Apps")];
+            ? [new("sound", "Sound"), new("microphone", "Microphone"), new("apps", "Apps"), new("playback", "Channels"), new("sonar", "Sonar")]
+            : [new("sound", "Sound"), new("microphone", "Microphone"), new("apps", "Apps"), new("playback", "Channels")];
         Tabs.ItemsSource = tabs;
         Tabs.SelectedIndex = 0;
         StartSonarInBackground();
@@ -103,7 +108,7 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
 
     public bool Reveal(string anchor)
     {
-        string tab = anchor switch { "apps" => "apps", "sonar" when SonarInstalled => "sonar", "microphone" => "microphone", _ => "playback" };
+        string tab = anchor switch { "apps" => "apps", "sonar" when SonarInstalled => "sonar", "microphone" => "microphone", "sound" or "output" or "top" => "sound", _ => "playback" };
         Tabs.SelectedItem = tabs.First(t => t.Key == tab);
         if (anchor == "stream") Dispatcher.InvokeAsync(async () => { await EnsureMixerAsync(); mixer?.ShowStreamMix(); });
         Tabs.Focus();
@@ -141,6 +146,7 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
         shown = false;
         mixer?.Deactivate(); apps?.Deactivate(); sonar?.Deactivate();
         if (microphone is not null) microphone.Active = false;
+        if (sound is not null) sound.Active = false;
     }
 
     private async void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -151,6 +157,7 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
     private async Task ShowSelectedAsync()
     {
         if (disposed) return;
+        SoundHost.Visibility = selected == "sound" ? Visibility.Visible : Visibility.Collapsed;
         MicHost.Visibility = selected == "microphone" ? Visibility.Visible : Visibility.Collapsed;
         PlaybackHost.Visibility = selected == "playback" ? Visibility.Visible : Visibility.Collapsed;
         AppsHost.Visibility = selected == "apps" ? Visibility.Visible : Visibility.Collapsed;
@@ -161,11 +168,24 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
         if (selected != "playback") mixer?.Deactivate();
         if (selected != "apps") apps?.Deactivate();
         if (selected != "sonar") sonar?.Deactivate();
+        if (selected != "sound" && sound is not null) sound.Active = false;
         if (!shown) return;
         try
         {
             switch (selected)
             {
+                case "sound":
+                    if (sound is null)
+                    {
+                        sound = new SoundView();
+                        sound.AppsRequested += (_, _) => Reveal("apps");
+                        sound.MoveChannels = MoveChannelsAsync;
+                        if (SonarInstalled && !AudioPreview.Enabled) sound.Sonar = new SonarRouting(this);
+                        SoundHost.Content = sound;
+                        if (AudioPreview.Enabled) sound.ShowPreview();
+                    }
+                    sound.Active = shown && selected == "sound";
+                    break;
                 case "microphone":
                     if (microphone is null) { microphone = new MicrophonePathView(); MicHost.Content = microphone; }
                     await EnsureMixerAsync();
@@ -204,6 +224,50 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
         {
             context.ShowNotice(NoticeSeverity.Caution, "This audio section could not open: " + error.Message);
+        }
+    }
+
+    /// <summary>
+    /// After the Sound tab changes the Windows output: Soltex's playback channels that are set up move to it too, so
+    /// everything plays where the person chose. Nothing happens when no channel is set up.
+    /// </summary>
+    private async Task<string?> MoveChannelsAsync(string endpointId)
+    {
+        if (AudioPreview.Enabled || mixer is not { IsHostInitialized: true, HasPlaybackRoutes: true }) return null;
+        await mixer.SelectPlaybackOutputAsync(endpointId);
+        return mixer.LastOperationFailed ? "Windows switched, but Soltex's channels did not move: " + mixer.StatusText : null;
+    }
+
+    /// <summary>The Sound tab's way into Sonar: its output and microphone, through the Sonar section's own connection.</summary>
+    private sealed class SonarRouting(AudioPage page) : SoundView.ISonarRouting
+    {
+        public async Task<bool> ConnectAsync()
+        {
+            try { await page.EnsureSonarAsync(); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException or ArgumentException)
+            {
+                return false;
+            }
+            return page.sonar?.CanRouteOutputs == true;
+        }
+
+        public string? OutputId => page.sonar?.LinkedOutputId;
+        public string? MicrophoneId => page.sonar?.MicrophoneInputId;
+
+        public Task<string?> SelectOutputAsync(string id) => SelectAsync(id, s => s.SelectLinkedOutputAsync(id), () => OutputId);
+        public Task<string?> SelectMicrophoneAsync(string id) => SelectAsync(id, s => s.SelectMicrophoneInputAsync(id), () => MicrophoneId);
+
+        /// <summary>Asks Sonar to change and reads it back; Sonar reports the change a moment later, so it is read twice.</summary>
+        private async Task<string?> SelectAsync(string id, Func<MixerWorkspace, Task> select, Func<string?> current)
+        {
+            if (page.sonar is not { CanRouteOutputs: true } sonar) return "SteelSeries Sonar isn't answering right now. Open GG and turn Sonar on, or pick the device again.";
+            await select(sonar);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (string.Equals(current(), id, StringComparison.OrdinalIgnoreCase)) return null;
+                await Task.Delay(400);
+            }
+            return "Sonar did not switch to that device. Check SteelSeries GG.";
         }
     }
 
@@ -299,6 +363,7 @@ public partial class AudioPage : UserControl, IShellPage, IAsyncDisposable
         if (mixer is not null) await mixer.ShutdownAsync();
         if (sonar is not null) await sonar.ShutdownAsync();
         if (apps is not null) await apps.DisposeAsync();
+        if (sound is not null) await sound.DisposeAsync();
         GC.SuppressFinalize(this);
     }
 }

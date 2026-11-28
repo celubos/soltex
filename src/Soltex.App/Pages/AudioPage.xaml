@@ -20,7 +20,7 @@
                 <TextBlock Style="{StaticResource Shell.PageTitle}" Text="Audio" />
                 <!-- True whether audio is on or off, and consistent with the Mixer's Stop audio button. -->
                 <TextBlock x:Name="Intro" Style="{StaticResource Shell.PageSubtitle}" Margin="0,0,0,16"
-                           Text="Closing this window doesn't stop audio. To stop it, choose Stop audio on the Mixer, or Quit from the tray icon." />
+                           Text="Choose where sound plays and which microphone apps hear. Closing this window doesn't stop Soltex's audio; Quit from the tray icon does." />
             </StackPanel>
             <ListBox x:Name="Tabs" Grid.Row="1" Margin="0,0,0,18" BorderThickness="0" Background="Transparent" HorizontalAlignment="Left"
                      AutomationProperties.Name="Audio sections" SelectionChanged="Tabs_SelectionChanged"
@@ -41,7 +41,8 @@
                 </ListBox.ItemTemplate>
             </ListBox>
             <Grid Grid.Row="2">
-                <ContentControl x:Name="MicHost" Focusable="False" IsTabStop="False" />
+                <ContentControl x:Name="SoundHost" Focusable="False" IsTabStop="False" />
+                <ContentControl x:Name="MicHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
                 <ContentControl x:Name="PlaybackHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
                 <ContentControl x:Name="AppsHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
                 <ContentControl x:Name="SonarHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />

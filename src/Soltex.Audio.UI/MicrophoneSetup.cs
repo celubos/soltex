@@ -99,6 +99,14 @@ public static class MicrophoneSetup
     internal static int Likelihood(string name) =>
         3 * InterfaceHints.Count(h => name.Contains(h, StringComparison.OrdinalIgnoreCase)) - 3 * UnlikelyHints.Count(h => name.Contains(h, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// The hardware input to start a first setup with. A two-input interface ("Analogue 1 + 2") delivers a microphone on
+    /// one input only; taking both would put the voice on one side and, mixed down to mono by voice apps, make it 6 dB
+    /// quieter, so input 1 is suggested (the test then confirms or moves it). Other devices keep all their inputs.
+    /// </summary>
+    public static int? SuggestInput(string? microphoneName) =>
+        microphoneName is not null && System.Text.RegularExpressions.Regex.IsMatch(microphoneName, @"(^|\D)1\s*\+\s*2(\D|$)") ? 0 : null;
+
     public static string? SuggestDestination(IReadOnlyList<SetupEndpointOption> destinations, string? current) =>
         destinations.FirstOrDefault(d => d.Id == current)?.Id
         ?? destinations.FirstOrDefault(d => d.Available && d.Receiving?.StartsWith("CABLE Output", StringComparison.OrdinalIgnoreCase) == true)?.Id

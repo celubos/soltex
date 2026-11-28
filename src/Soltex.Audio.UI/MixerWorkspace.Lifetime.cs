@@ -144,6 +144,23 @@ public partial class MixerWorkspace : IAsyncDisposable
         _ = SavePreferencesAsync();
     }
 
+    /// <summary>True when Sonar answers and its outputs can be chosen from here.</summary>
+    public bool CanRouteOutputs => _initialized && !_disposed && _model.Channels.First(c => c.Id == "game").CanSelectDevice;
+
+    /// <summary>The device Sonar's Game channel plays on (all channels when outputs are linked), or null.</summary>
+    public string? LinkedOutputId => CanRouteOutputs ? _model.Channels.First(c => c.Id == "game").DeviceId : null;
+
+    /// <summary>The physical microphone Sonar takes its input from, or null.</summary>
+    public string? MicrophoneInputId => CanRouteOutputs ? _model.Channels.First(c => c.Id == "mic").DeviceId : null;
+
+    /// <summary>Makes Sonar take its microphone from another device (apps keep hearing Sonar's microphone).</summary>
+    public Task SelectMicrophoneInputAsync(string id)
+    {
+        Dispatcher.VerifyAccess();
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return ManualOutputAsync("mic", id, false);
+    }
+
     public Task SelectLinkedOutputAsync(string id)
     {
         Dispatcher.VerifyAccess();

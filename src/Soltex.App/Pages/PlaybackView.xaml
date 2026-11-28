@@ -222,7 +222,7 @@
                 <!-- The tab already says Mixer; the heading names what is below it. -->
                 <TextBlock Style="{StaticResource Shell.SectionTitle}" Margin="0" Text="Channels" />
                 <TextBlock Style="{StaticResource Shell.Secondary}" Margin="0,4,0,0"
-                           Text="Each channel has its own source, output and sound. New sources and outputs wait until you apply them." />
+                           Text="For separate Game, Chat, Media and Aux levels with their own sound: apps send audio to a virtual cable (such as VB-CABLE), and each channel plays its cable on your output. To change where you hear sound, use the Sound tab." />
             </StackPanel>
             <Border x:Name="StateBadge" CornerRadius="10" Padding="10,4" VerticalAlignment="Center" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                 <TextBlock x:Name="StateText" Style="{StaticResource Shell.Body}" FontWeight="SemiBold" TextWrapping="NoWrap" Text="Connecting…"
