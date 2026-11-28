@@ -94,11 +94,12 @@ public sealed record FanCurve(IReadOnlyList<CurvePoint> Points)
         return new FanCurve(points);
     }
 
-    /// <summary>The same duty everywhere below the full-speed point.</summary>
+    /// <summary>The same duty everywhere below the full-speed point, then 100%.</summary>
     public static FanCurve Flat(int duty, CurveRange range)
     {
         ArgumentNullException.ThrowIfNull(range);
-        return new FanCurve([new CurvePoint(range.Lowest, duty), new CurvePoint(range.FullSpeed, CoolingLimits.Maximum)]);
+        if (duty >= CoolingLimits.Maximum) return new FanCurve([new CurvePoint(range.Lowest, CoolingLimits.Maximum), new CurvePoint(range.FullSpeed, CoolingLimits.Maximum)]);
+        return new FanCurve([new CurvePoint(range.Lowest, duty), new CurvePoint(range.FullSpeed - 1, duty), new CurvePoint(range.FullSpeed, CoolingLimits.Maximum)]);
     }
 
     public bool Equals(FanCurve? other) =>

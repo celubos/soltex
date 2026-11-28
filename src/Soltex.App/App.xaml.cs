@@ -97,6 +97,8 @@ public partial class App : Application
             // instead of starting the audio engine, reading Windows sessions or contacting Sonar.
             Pages.AudioPreview.Enabled = true;
             Pages.AudioPage.SonarInstalled = true;
+            // Nor real coolers: the Cooling page shows made-up readings and never opens a device.
+            Pages.CoolingPage.Preview = true;
         }
         ShellWindow window = new(services, renderSmoke);
         MainWindow = window;
@@ -120,6 +122,7 @@ public partial class App : Application
                 case "appearance": window.Navigate(Destination.Appearance); break;
                 case "multitasking": window.Navigate(Destination.Multitasking); break;
                 case "desktop": window.Navigate(Destination.Desktop); break;
+                case "cooling": window.Navigate(Destination.Cooling); break;
                 case "history": window.Navigate(Destination.History); break;
                 case "settings": window.Navigate(Destination.Settings); break;
                 case "my-pc": window.Navigate(Destination.MyPc); break;

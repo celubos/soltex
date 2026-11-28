@@ -45,6 +45,7 @@ same rule.
 | Desktop | Desktop groups, widgets, desktop icons, video wallpaper | `Pages/DesktopPage`, `Desktop/`, `Personalize/` |
 | Privacy | Ads, tips, suggestions and tracking options | `Pages/CustomizePage`, `Soltex.Customize` |
 | Audio | Mixer, microphone setup and processing, per-app volume and output, optional Sonar view | `Pages/AudioPage`, `Soltex.Audio.*` |
+| Cooling | Pump, radiator fan and case fan curves with presets, live speeds and temperatures, the graphics card's temperature | `Pages/CoolingPage`, `Controls/FanCurveEditor`, `Soltex.Cooling` |
 | Tools | Text extractor, window zones, batch rename, key remapping, startup apps, remote help, Defender scans, protected imports and quarantine | `Pages/ToolsPage`, `Tools/`, `Soltex.RemoteAssist`, `Soltex.Security` |
 | History | Every per-user change Soltex made, with undo (administrator changes are undone from Home > Full De-Windows) | `Pages/HistoryPage`, `Soltex.Customize` |
 | Settings | App theme, size, density, motion, start-up, visible pages, shortcuts, data folder, recent events | `Pages/SettingsPage`, `Settings/` |
@@ -111,12 +112,45 @@ The Audio page hosts `Soltex.Audio.UI`. Audio work runs out of the UI thread and
 
 Details: [audio/ARCHITECTURE.md](audio/ARCHITECTURE.md).
 
+## Cooling
+
+`src/Soltex.Cooling` drives USB coolers through Windows' own HID class driver (`hid.dll`, SetupAPI), as the unelevated
+user: no driver, no package and no NZXT software. The message formats were written from liquidctl's protocol notes and
+the Linux hwmon documentation and checked against a Kraken 2023 (1E71:300E, firmware 2.0) and an RGB & Fan Controller
+(1E71:201F, firmware 1.7).
+
+- **Kraken 2023.** The pump and radiator fan curves (coolant °C to percent) are stored in the cooler as 40 duties for
+  20–59 °C, so the cooler follows them itself, with Soltex closed or stopped, until it loses power. Soltex stores them
+  when control is turned on, when the curves change, when the cooler comes back after being unplugged or losing power,
+  and when the reported duty stops matching what was stored (three times in ten minutes at most; after that it says
+  something else keeps changing the cooler and stops).
+- **Fan controller.** It takes only fixed duties, so the case fans are followed live, every two seconds (every second
+  while the page is open), from the coolant or the graphics card temperature, with hysteresis: they speed up at once and
+  slow down only 2–4 °C later, at most 2% a step. Every channel is always sent, because a duty of 0 stops a fan. When
+  Soltex quits or the switch is turned off, they are left at a fixed duty (40% unless changed).
+- **Safety.** The protocol layer refuses a pump duty under 50% and a fan duty under 25%. Everything runs at 100% from 50 °C
+  coolant; a coolant reading that is missing, stale (10 s) or outside 5–70 °C, or a pump that reports 0 rpm for 5 s,
+  stores flat 100% curves in the Kraken and sends the case fans to 100%; a case fan source that stays away for 10 s sends
+  them to 100%.
+- **Other programs.** Enabled scheduled tasks that run liquidctl (in their command line or a script they start) and a
+  running NZXT CAM count as another program setting the coolers. While one is found Soltex writes nothing to them (it
+  still reads, which changes nothing) and the page offers to turn the task off with `schtasks /Change /DISABLE`; it is
+  never deleted.
+- **Graphics card.** Temperature and fan speed are read from `nvml.dll`, which the NVIDIA driver installs in System32.
+  Read only: the driver keeps controlling the card's fans.
+
+The service (`CoolingService`) runs only in the real session and does nothing while no device is controlled and the page
+is closed. Hardware sits behind `IHidBus`, `IGraphicsCardSensor` and `ICoolingConflicts`; `tests/Soltex.Cooling.Tests`
+drives the service through byte-level fakes of both devices. Motherboard fan headers and the CPU temperature need
+administrator access (a driver) and are not part of Soltex.
+
 ## Libraries
 
 | Project | Role |
 | --- | --- |
 | `Soltex.Security` | Windows Security Center health, Defender status/scans/updates through fixed PowerShell commands, AMSI intake, Authenticode, quarantine, allow list, authenticated local state, audit log |
 | `Soltex.Monitoring` | Bounded CPU, memory, process, volume and network sampling for Home and desktop widgets |
+| `Soltex.Cooling` | Fan and pump control for the NZXT Kraken 2023 and the NZXT RGB & Fan Controller over user-mode HID, the NVIDIA temperature reading, safety limits and the check for other programs that set the coolers (see Cooling below) |
 | `Soltex.Customize` | Setting catalogues, change engines and journals described above |
 | `Soltex.RemoteAssist` | Locates and launches a separately installed RustDesk client |
 | `Soltex.Update` | Signed update descriptors, pinned HTTPS acquisition and a non-installing update planner. Not wired to the app; Soltex does not update itself |

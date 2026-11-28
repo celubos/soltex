@@ -19,7 +19,7 @@ namespace Soltex.App.Tests;
 /// <summary>Checks for the shell. Pages that would start the audio helper (Audio) are not opened here.</summary>
 internal static class ShellChecks
 {
-    private static readonly Destination[] InertPages = [Destination.MyPc, Destination.Taskbar, Destination.Start, Destination.Explorer, Destination.Appearance, Destination.Multitasking, Destination.Desktop, Destination.Customize, Destination.Tools, Destination.History, Destination.Settings];
+    private static readonly Destination[] InertPages = [Destination.MyPc, Destination.Taskbar, Destination.Start, Destination.Explorer, Destination.Appearance, Destination.Multitasking, Destination.Desktop, Destination.Cooling, Destination.Customize, Destination.Tools, Destination.History, Destination.Settings];
 
     public static void ThemeResourcesAndPalettes()
     {
@@ -111,7 +111,7 @@ internal static class ShellChecks
     {
         using TestShell shell = new();
         ListBox nav = shell.Window.PrimaryNav;
-        Program.True(nav.Items.Count == 10, "Primary navigation must list Home, the five Windows areas, Desktop, Privacy, Audio and Tools.");
+        Program.True(nav.Items.Count == 11, "Primary navigation must list Home, the five Windows areas, Desktop, Privacy, Audio, Cooling and Tools.");
         // UI Automation reaches list items through the list's peer (item peers), exactly as a screen reader does.
         AutomationPeer listPeer = UIElementAutomationPeer.CreatePeerForElement(nav);
         List<AutomationPeer> itemPeers = listPeer.GetChildren() ?? [];

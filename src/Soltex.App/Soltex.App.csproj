@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Soltex.Update\Soltex.Update.csproj" />
     <ProjectReference Include="..\Soltex.Monitoring\Soltex.Monitoring.csproj" />
     <ProjectReference Include="..\Soltex.DeviceFabric\Soltex.DeviceFabric.csproj" />
+    <ProjectReference Include="..\Soltex.Cooling\Soltex.Cooling.csproj" />
     <ProjectReference Include="..\Soltex.Audio\Soltex.Audio.csproj" />
     <ProjectReference Include="..\Soltex.Audio.UI\Soltex.Audio.UI.csproj" />
     <ProjectReference Include="..\Soltex.Audio.Sessions\Soltex.Audio.Sessions.csproj" />

@@ -10,7 +10,7 @@ public enum ThemePreference { System, Light, Dark }
 public enum DensityPreference { Comfortable, Compact }
 public enum MotionPreference { System, Reduced }
 /// <summary>Pages. Customize is the Privacy page (name kept so saved settings stay valid); new pages are appended.</summary>
-public enum Destination { MyPc, Customize, Audio, Tools, History, Settings, Taskbar, Start, Explorer, Appearance, Multitasking, Desktop }
+public enum Destination { MyPc, Customize, Audio, Tools, History, Settings, Taskbar, Start, Explorer, Appearance, Multitasking, Desktop, Cooling }
 /// <summary>How the taskbar background is drawn (TranslucentTB-style). Values are shared with the native helper.</summary>
 public enum TaskbarLookKind { Default = 0, Clear = 1, Opaque = 2, Acrylic = 3, Blur = 4 }
 
@@ -124,6 +124,8 @@ public sealed record AppSettings
     /// so the same report is not repeated at every start. Null when nothing is different.
     /// </summary>
     public string? ReportedDrift { get; init; }
+    /// <summary>Fan and pump control (the Cooling page). Off until the user turns it on.</summary>
+    public Soltex.Cooling.CoolingSettings Cooling { get; init; } = Soltex.Cooling.CoolingSettings.Default;
 
     /// <summary>Longest path kept for the wallpaper and desktop groups; longer ones are dropped.</summary>
     public const int MaximumPathLength = 1024;
@@ -163,6 +165,7 @@ public sealed record AppSettings
         DarkFrom = DarkFrom >= TimeSpan.Zero && DarkFrom < TimeSpan.FromDays(1) ? DarkFrom : TimeSpan.FromHours(19),
         LiveWallpaper = string.IsNullOrWhiteSpace(LiveWallpaper) || LiveWallpaper.Length > MaximumPathLength ? null : LiveWallpaper,
         ReportedDrift = NormalizeIdList(ReportedDrift),
+        Cooling = (Cooling ?? Soltex.Cooling.CoolingSettings.Default).Normalize(),
         KeyRemaps = [.. (KeyRemaps ?? []).Where(r => r is not null && Tools.KeyRemapper.Keys.Any(k => k.Key == r.From) && (r.To == 0 || Tools.KeyRemapper.Keys.Any(k => k.Key == r.To)))
             .DistinctBy(r => r.From).Take(16)],
         DesktopWidgets = [.. (DesktopWidgets ?? []).Where(w => w is not null && Enum.IsDefined(w.Kind)).DistinctBy(w => w.Kind)

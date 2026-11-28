@@ -107,7 +107,8 @@ internal static class PageLayoutChecks
             (int Width, int Height, int Scale, bool Short)[] cases =
             [
                 (1280, 820, 100, false), (1180, 780, 100, false), (900, 700, 100, true), (900, 700, 150, true),
-                (1920, 1080, 150, false), (760, 540, 100, true), (760, 540, 200, true), (1920, 1080, 200, true)
+                // 1920x1080 at 150% holds the thirteen items a little shorter than the density's height (see Roomy below).
+                (1920, 1080, 150, true), (760, 540, 100, true), (760, 540, 200, true), (1920, 1080, 200, true)
             ];
             foreach ((int width, int height, int scale, bool expectShort) in cases)
             {
@@ -122,6 +123,15 @@ internal static class PageLayoutChecks
                     string combo = $"{width}x{height} {scale}% {destination}";
                     List<string> found = [.. RailFit(window)];
                     if (window.IsRailShort != expectShort) found.Add($"expected the {(expectShort ? "short" : "full-height")} rail");
+                    // Roomy: a common laptop screen keeps the product name and items of at least 36 px, never the tight rail.
+                    if (width == 1920 && height == 1080 && scale == 150)
+                    {
+                        if (!window.ProductNameText.IsVisible) found.Add("the product name stepped aside on a 1920x1080 screen at 150%");
+                        foreach (ListBox nav in new[] { window.PrimaryNav, window.FooterNav })
+                            foreach (object item in nav.Items)
+                                if (nav.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem { ActualHeight: < 35.5 } row)
+                                    found.Add($"{((NavItem)item).Label} is {row.ActualHeight:0} px high on a 1920x1080 screen at 150%");
+                    }
                     problems.AddRange(found.Select(p => combo + ": " + p));
                     if (renders is not null && (found.Count > 0 || destination == Destination.Tools))
                     {

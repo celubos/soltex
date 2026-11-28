@@ -118,6 +118,9 @@ public sealed class CoolingService : IAsyncDisposable
         Wake();
     }
 
+    /// <summary>True while the Cooling page is open.</summary>
+    public bool Watching => watching;
+
     /// <summary>The Cooling page is open: read every second even when nothing is controlled.</summary>
     public void SetWatching(bool value)
     {

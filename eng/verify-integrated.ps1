@@ -150,7 +150,7 @@ try {
     }
     foreach ($project in @(
         'Soltex.Security.Tests', 'Soltex.Security.SupplyChain.Tests', 'Soltex.Security.Hardening.Tests',
-        'Soltex.Update.Tests', 'Soltex.DeviceFabric.Tests', 'Soltex.Monitoring.Tests', 'Soltex.Customize.Tests', 'Soltex.App.Tests',
+        'Soltex.Update.Tests', 'Soltex.DeviceFabric.Tests', 'Soltex.Monitoring.Tests', 'Soltex.Cooling.Tests', 'Soltex.Customize.Tests', 'Soltex.App.Tests',
         'Soltex.Audio.Tests', 'Soltex.Audio.Control.Tests', 'Soltex.Audio.Sonar.Tests', 'Soltex.Audio.Engine.Tests',
         'Soltex.Audio.Sessions.Tests', 'Soltex.Audio.Host.Tests', 'Soltex.Audio.Cable.Tests',
         'Soltex.Audio.OwnedTransport.Tests', 'Soltex.Audio.OwnedEndpoints.Tests', 'Soltex.Audio.Broker.Tests'

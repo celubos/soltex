@@ -478,14 +478,15 @@ internal sealed class PageShell : IDisposable
 {
     private bool closed;
 
-    public PageShell(Func<AppSettings, AppSettings>? configure = null, Func<string, ChangeEngine>? calmFactory = null)
+    public PageShell(Func<AppSettings, AppSettings>? configure = null, Func<string, ChangeEngine>? calmFactory = null,
+        Func<Soltex.Cooling.CoolingService>? coolingFactory = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "soltex-page-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
         AppSettingsStore store = new(AppSettingsStore.DefaultPath(Root));
         if (configure is not null) store.Update(configure);
         Services = new ShellServices(Root, store, Dispatcher.CurrentDispatcher,
-            calmFactory ?? (journal => new ChangeEngine(new PageTestRegistry(), new ChangeJournal(journal), 26300)));
+            calmFactory ?? (journal => new ChangeEngine(new PageTestRegistry(), new ChangeJournal(journal), 26300)), coolingFactory);
         Window = new ShellWindow(Services, renderSmoke: true);
         Window.Closed += (_, _) => closed = true;
         RenderSmokeCapture.ConfigureWindow(Window);

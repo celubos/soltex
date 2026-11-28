@@ -13,5 +13,10 @@
     <ProjectReference Include="..\..\src\Soltex.DeviceFabric\Soltex.DeviceFabric.csproj" />
     <ProjectReference Include="..\..\src\Soltex.Monitoring\Soltex.Monitoring.csproj" />
     <ProjectReference Include="..\..\src\Soltex.Customize\Soltex.Customize.csproj" />
+    <ProjectReference Include="..\..\src\Soltex.Cooling\Soltex.Cooling.csproj" />
+  </ItemGroup>
+  <!-- The Cooling page is driven through the same byte-level fake devices as the cooling library's own tests. -->
+  <ItemGroup>
+    <Compile Include="..\Soltex.Cooling.Tests\Fakes.cs" Link="Cooling\Fakes.cs" />
   </ItemGroup>
 </Project>

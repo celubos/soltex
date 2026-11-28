@@ -15,7 +15,7 @@ internal sealed record SuiteLaunchOptions(
 {
     public bool Mixer => Audio;
 
-    public static readonly string[] PanelNames = ["my-pc", "customize", "history", "audio", "audio-mic", "audio-apps", "audio-sonar", "tools", "settings", "search", "taskbar", "start", "explorer", "appearance", "multitasking", "desktop"];
+    public static readonly string[] PanelNames = ["my-pc", "customize", "history", "audio", "audio-mic", "audio-apps", "audio-sonar", "tools", "settings", "search", "taskbar", "start", "explorer", "appearance", "multitasking", "desktop", "cooling"];
 
     /// <summary>Smallest and largest window a capture may use, in pixels.</summary>
     internal const int MinimumCaptureWidth = 640, MaximumCaptureWidth = 3840, MinimumCaptureHeight = 480, MaximumCaptureHeight = 2160;

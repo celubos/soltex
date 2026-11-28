@@ -144,6 +144,15 @@ jobs:
             Tee-Object -FilePath .\artifacts\validation\tests-monitoring.log
           if ($LASTEXITCODE -ne 0) { throw "Monitoring provider suite failed with exit code $LASTEXITCODE." }
 
+      - name: Run cooling suite
+        id: cooling_tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project .\tests\Soltex.Cooling.Tests\Soltex.Cooling.Tests.csproj --configuration Release --no-build 2>&1 |
+            Tee-Object -FilePath .\artifacts\validation\tests-cooling.log
+          if ($LASTEXITCODE -ne 0) { throw "Cooling suite failed with exit code $LASTEXITCODE." }
+
       - name: Run bounded audio endpoint suite
         id: audio_tests
         shell: pwsh
@@ -205,6 +214,7 @@ jobs:
             device_fabric_tests = '${{ steps.device_fabric_tests.outcome }}'
             customize_tests = '${{ steps.customize_tests.outcome }}'
             monitoring_tests = '${{ steps.monitoring_tests.outcome }}'
+            cooling_tests = '${{ steps.cooling_tests.outcome }}'
             audio_tests = '${{ steps.audio_tests.outcome }}'
             app_tests = '${{ steps.app_tests.outcome }}'
             render_matrix = '${{ steps.render_matrix.outcome }}'

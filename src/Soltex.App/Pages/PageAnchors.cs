@@ -138,6 +138,7 @@ internal static class StaticSearch
         Destination.Audio => AudioPage.Entries,
         Destination.Tools => ToolsPage.Entries,
         Destination.Desktop => DesktopPage.Entries,
+        Destination.Cooling => CoolingPage.Entries,
         _ => SettingsPage.Entries
     };
 }

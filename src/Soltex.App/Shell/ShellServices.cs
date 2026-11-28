@@ -37,7 +37,8 @@ public sealed class ShellServices : IAsyncDisposable
     private ImportFolderMonitor? importMonitor;
     private int disposed;
 
-    public ShellServices(string? profileDirectory, AppSettingsStore settings, Dispatcher dispatcher, Func<string, ChangeEngine>? calmFactory = null)
+    public ShellServices(string? profileDirectory, AppSettingsStore settings, Dispatcher dispatcher, Func<string, ChangeEngine>? calmFactory = null,
+        Func<Soltex.Cooling.CoolingService>? coolingFactory = null)
     {
         this.dispatcher = dispatcher;
         this.calmFactory = calmFactory;
@@ -58,7 +59,17 @@ public sealed class ShellServices : IAsyncDisposable
         Drift = new DriftWatcher(this);
         Wallpaper = new Personalize.LiveWallpaper(settings);
         settings.Changed += next => { if (keysAttached) Keys.Set(next.KeyRemaps); };
+        Cooling = coolingFactory?.Invoke() ?? new Soltex.Cooling.CoolingService(
+            new Soltex.Cooling.Hid.WindowsHidBus(), new Soltex.Cooling.Sensors.NvidiaGraphicsCardSensor(), new Soltex.Cooling.WindowsCoolingConflicts());
+        Cooling.Apply(settings.Current.Cooling);
+        settings.Changed += next => Cooling.Apply(next.Cooling);
     }
+
+    /// <summary>
+    /// Fan and pump control. Its loop runs only in the real session (<see cref="Start"/>), and only does work while the
+    /// Cooling page is open or a device is controlled.
+    /// </summary>
+    public Soltex.Cooling.CoolingService Cooling { get; }
 
     private bool keysAttached;
 
@@ -212,6 +223,7 @@ public sealed class ShellServices : IAsyncDisposable
         Protection.Updated += update => dispatcher.InvokeAsync(() => ProtectionUpdated?.Invoke(update));
         Protection.Start();
         importMonitor = new ImportFolderMonitor(Security.ImportsPath, Security.Assessor, HandleImportAsync);
+        Cooling.Start();
         // A settings problem (SettingsProblem) is shown and recorded by the shell window, which every start creates.
     }
 
@@ -255,6 +267,9 @@ public sealed class ShellServices : IAsyncDisposable
         catch (Exception error) { Trace.WriteLine("Import monitor shutdown failed: " + error); }
         try { if (Protection is not null) await Protection.DisposeAsync().ConfigureAwait(true); }
         catch (Exception error) { Trace.WriteLine("Protection monitor shutdown failed: " + error); }
+        // Leaves the case fans at their closed speed when Soltex drove them; the Kraken keeps its stored curves.
+        try { await Cooling.DisposeAsync().ConfigureAwait(true); }
+        catch (Exception error) { Trace.WriteLine("Cooling shutdown failed: " + error); }
         IDisposable?[] owned = [Utilities, TaskbarLook, Desktop, Zones, Keys, Theme, Drift, Wallpaper, Security];
         foreach (IDisposable? service in owned)
         {

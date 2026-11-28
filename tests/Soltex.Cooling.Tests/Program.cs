@@ -68,6 +68,11 @@ static Task CurveInterpolatesAsync()
     Near(50, curve.DutyAt(70), 0.001);
     Near(100, new FanCurve([]).DutyAt(30), 0.001);
     Near(100, curve.DutyAt(double.NaN), 0.001);
+    FanCurve flat = FanCurve.Flat(35, CurveRange.Coolant);
+    Near(35, flat.DutyAt(33), 0.001);
+    Near(35, flat.DutyAt(49), 0.001);
+    Near(100, flat.DutyAt(50), 0.001);
+    Equal(flat, flat.Sanitize(25, CurveRange.Coolant));
     return Task.CompletedTask;
 }
 

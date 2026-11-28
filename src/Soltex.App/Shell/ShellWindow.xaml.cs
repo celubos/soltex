@@ -45,6 +45,7 @@ public partial class ShellWindow : Window, ISuiteWindow
         new(Destination.Desktop, "Desktop", "\uE80A", "Groups, widgets and desktop icons"),
         new(Destination.Customize, "Privacy", "\uE72E", "Ads, tips and tracking"),
         new(Destination.Audio, "Audio", "\uE767", "Mixer, microphone and app volume"),
+        new(Destination.Cooling, "Cooling", "\uE9CA", "Fans, pump and temperatures"),
         new(Destination.Tools, "Tools", "\uE90F", "Remote help, scans and utilities")
     ];
     /// <summary>The pages in the rail, in order. Settings uses the same names for the start page and for hiding pages.</summary>
@@ -402,6 +403,7 @@ public partial class ShellWindow : Window, ISuiteWindow
                 Destination.Audio => new AudioPage(context),
                 Destination.Tools => new ToolsPage(context),
                 Destination.Desktop => new DesktopPage(context),
+                Destination.Cooling => new CoolingPage(context),
                 _ => new SettingsPage(context)
             };
             pages[destination] = page;
