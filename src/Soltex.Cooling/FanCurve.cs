@@ -3,8 +3,11 @@ namespace Soltex.Cooling;
 /// <summary>The hard limits every duty Soltex sends must respect, whatever a curve or preset says.</summary>
 public static class CoolingLimits
 {
-    /// <summary>The pump never runs slower than this (percent).</summary>
-    public const int PumpMinimum = 50;
+    /// <summary>
+    /// The pump never runs slower than this (percent). The Kraken itself accepts 20%; 30% keeps it quiet at light load,
+    /// and every curve brings it back up as the coolant warms.
+    /// </summary>
+    public const int PumpMinimum = 30;
     /// <summary>Fans never run slower than this (percent); below it some fans stall.</summary>
     public const int FanMinimum = 25;
     public const int Maximum = 100;

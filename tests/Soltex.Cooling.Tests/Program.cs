@@ -20,6 +20,8 @@ List<(string Name, Func<Task> Test)> tests =
     ("The duty follower rises at once and falls only past the hysteresis", FollowerHasHysteresisAsync),
     ("The duty follower runs at 100% without a sane temperature", FollowerFailsSafeAsync),
     ("Settings normalize unsafe values and survive a JSON round trip", SettingsNormalizeAsync),
+    ("Curves left at 1.4.0's Quiet move to today's Quiet; edited curves stay", QuietCurvesFromOlderVersionsMoveAsync),
+    ("Quiet holds the minimums through light use and is at 50% pump by 39 °C", QuietHoldsThroughLightUseAsync),
     ("With control off, nothing is written to either device", ControlOffOnlyReadsAsync),
     ("Kraken control stores the chosen curves in the cooler", KrakenStoresCurvesAsync),
     ("While another program sets the coolers, Soltex only reads them", ConflictBlocksWritesAsync),
@@ -142,8 +144,8 @@ static Task StoredDutiesAreSafeAsync()
 {
     byte[] pump = KrakenProtocol.StoredDuties(Curve((20, 10), (40, 70)), CoolingLimits.PumpMinimum);
     Equal(40, pump.Length);
-    True(pump.All(d => d >= 50 && d <= 100), "Stored pump duties leave 50-100%.");
-    Equal(50, (int)pump[0]);
+    True(pump.All(d => d >= CoolingLimits.PumpMinimum && d <= 100), "Stored pump duties leave the pump's range.");
+    Equal(CoolingLimits.PumpMinimum, (int)pump[0]);
     Equal(70, (int)pump[40 - 20]);
     True(pump[30..].All(d => d == 100), "Stored duties are not 100% from 50 °C.");
     Equal(100, (int)pump[^1]);
@@ -163,7 +165,7 @@ static Task CurveReportsRefuseUnsafeDutiesAsync()
     Equal(44, pump.Length);
     byte[] fans = KrakenProtocol.CurveReport(KrakenChannel.Fans, Enumerable.Repeat((byte)25, 40).ToArray());
     SequenceEqual<byte>([0x72, 0x02, 0x01, 0x01], fans[..4]);
-    Throws<ArgumentOutOfRangeException>(() => KrakenProtocol.CurveReport(KrakenChannel.Pump, Enumerable.Repeat((byte)49, 40).ToArray()));
+    Throws<ArgumentOutOfRangeException>(() => KrakenProtocol.CurveReport(KrakenChannel.Pump, Enumerable.Repeat((byte)(CoolingLimits.PumpMinimum - 1), 40).ToArray()));
     Throws<ArgumentOutOfRangeException>(() => KrakenProtocol.CurveReport(KrakenChannel.Fans, Enumerable.Repeat((byte)24, 40).ToArray()));
     Throws<ArgumentOutOfRangeException>(() => KrakenProtocol.CurveReport(KrakenChannel.Fans, Enumerable.Repeat((byte)101, 40).ToArray()));
     Throws<ArgumentException>(() => KrakenProtocol.CurveReport(KrakenChannel.Fans, new byte[39]));
@@ -267,7 +269,7 @@ static Task SettingsNormalizeAsync()
     CoolingSettings normal = odd.Normalize();
     Equal(CoolingPreset.Quiet, normal.Preset);
     Equal(CurveSource.Coolant, normal.CaseSource);
-    True(normal.PumpCurve.Points.All(p => p.Duty >= 50), "A normalized pump curve goes below 50%.");
+    True(normal.PumpCurve.Points.All(p => p.Duty >= CoolingLimits.PumpMinimum), "A normalized pump curve goes below the pump minimum.");
     Equal(100, normal.PumpCurve.Points[^1].Duty);
     Equal(25, normal.CaseFansWhenClosed);
     CoolingSettings edited = CoolingSettings.Default.WithCurve(CoolingTarget.RadiatorFans, Curve((20, 30), (40, 70)));
@@ -276,6 +278,44 @@ static Task SettingsNormalizeAsync()
     Equal(edited, back);
     CoolingSettings gpu = CoolingSettings.Default.WithPreset(CoolingPreset.Balanced).WithCaseSource(CurveSource.GraphicsCard);
     Equal(CoolingPresets.For(CoolingPreset.Balanced, CoolingTarget.CaseFans, CurveSource.GraphicsCard), gpu.CaseCurve);
+    return Task.CompletedTask;
+}
+
+static Task QuietCurvesFromOlderVersionsMoveAsync()
+{
+    CoolingSettings old = CoolingSettings.Default with
+    {
+        PumpCurve = Curve((20, 50), (33, 50), (37, 60), (41, 75), (45, 90), (50, 100)),
+        RadiatorCurve = Curve((20, 25), (31, 25), (35, 35), (39, 55), (43, 75), (47, 90), (50, 100)),
+        CaseCurve = Curve((20, 25), (32, 25), (36, 35), (40, 55), (45, 80), (50, 100)),
+        BoardCurve = Curve((20, 25), (50, 25), (65, 35), (75, 55), (83, 71), (90, 100)),
+        Preset = CoolingPreset.Custom
+    };
+    CoolingSettings moved = JsonSerializer.Deserialize<CoolingSettings>(JsonSerializer.Serialize(old))!.Normalize();
+    Equal(CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.Pump, CurveSource.Coolant), moved.PumpCurve);
+    Equal(CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.RadiatorFans, CurveSource.Coolant), moved.RadiatorCurve);
+    Equal(CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.CaseFans, CurveSource.Coolant), moved.CaseCurve);
+    Equal(old.BoardCurve, moved.BoardCurve); // edited: kept
+    CoolingSettings edited = old with { PumpCurve = Curve((20, 55), (40, 70), (50, 100)) };
+    Equal(edited.PumpCurve, edited.Normalize().PumpCurve);
+    Equal(moved, moved.Normalize()); // moving happens once
+    return Task.CompletedTask;
+}
+
+static Task QuietHoldsThroughLightUseAsync()
+{
+    FanCurve pump = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.Pump, CurveSource.Coolant);
+    FanCurve radiator = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.RadiatorFans, CurveSource.Coolant);
+    FanCurve caseFans = CoolingPresets.For(CoolingPreset.Quiet, CoolingTarget.CaseFans, CurveSource.Coolant);
+    byte[] stored = KrakenProtocol.StoredDuties(pump, CoolingLimits.PumpMinimum);
+    for (double coolant = 28; coolant <= 36; coolant += 0.5)
+    {
+        Equal(CoolingLimits.PumpMinimum, KrakenProtocol.StoredDutyAt(stored, coolant));
+        Near(25, radiator.DutyAt(coolant), 0.001);
+        Near(25, caseFans.DutyAt(coolant), 0.001);
+    }
+    True(KrakenProtocol.StoredDutyAt(stored, 39) >= 50, "A game does not bring the pump to 50% by 39 °C.");
+    Equal(100, KrakenProtocol.StoredDutyAt(stored, 50));
     return Task.CompletedTask;
 }
 
@@ -297,11 +337,11 @@ static async Task KrakenStoresCurvesAsync()
     CoolingSettings settings = CoolingSettings.Default with { ControlKraken = true };
     await using Rig rig = await Rig.CreateAsync(settings);
     await rig.StepsAsync(2);
-    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum), rig.Kraken.Pump);
     SequenceEqual(KrakenProtocol.StoredDuties(settings.RadiatorCurve, 25), rig.Kraken.Fans);
     Equal(1, rig.Kraken.WritesOf(0x70).Count(w => w[1] == 0x02));
     Equal(ControlState.Following, rig.Service.Snapshot.Kraken?.State);
-    Equal(50, rig.Service.Snapshot.Kraken?.PumpDuty); // Quiet at 30.8 °C
+    Equal(CoolingLimits.PumpMinimum, rig.Service.Snapshot.Kraken?.PumpDuty); // Quiet at 30.8 °C: the pump at its minimum
     int stores = rig.Kraken.WritesOf(0x72).Length;
     await rig.StepsAsync(3);
     Equal(stores, rig.Kraken.WritesOf(0x72).Length); // stored once, not every step
@@ -331,7 +371,7 @@ static async Task TurningConflictOffTakesOverAsync()
     Equal(null, await rig.Service.TurnOffAsync(rig.Service.Snapshot.Conflicts[0]));
     await rig.StepsAsync(2);
     Equal(0, rig.Service.Snapshot.Conflicts.Count);
-    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum), rig.Kraken.Pump);
     Equal(ControlState.Following, rig.Service.Snapshot.FanController?.State);
     rig.AssertSafe();
 }
@@ -351,7 +391,7 @@ static async Task SensorFailureRunsFullAsync()
     True(rig.Fans.Duty.All(d => d == 100), "Case fans were not sent to 100%.");
     rig.Kraken.SensorBroken = false;
     await rig.StepsAsync(2);
-    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum), rig.Kraken.Pump);
     rig.AssertSafe();
 }
 
@@ -429,7 +469,7 @@ static async Task DriftIsRestoredThenGivenUpAsync()
     CoolingSettings settings = CoolingSettings.Default with { ControlKraken = true };
     await using Rig rig = await Rig.CreateAsync(settings);
     await rig.StepsAsync(3);
-    byte[] expected = KrakenProtocol.StoredDuties(settings.PumpCurve, 50);
+    byte[] expected = KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum);
     for (int round = 0; round < 3; round++)
     {
         rig.Kraken.Pump = Enumerable.Repeat((byte)80, 40).ToArray();
@@ -456,7 +496,7 @@ static async Task UnpluggedKrakenRecoversAsync()
     rig.Kraken.Pump = Enumerable.Repeat((byte)70, 40).ToArray();
     rig.Kraken.Unplugged = false;
     await rig.StepsAsync(6);
-    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum), rig.Kraken.Pump);
     Equal(2, rig.Kraken.WritesOf(0x70).Count(w => w[1] == 0x02));
     rig.AssertSafe();
 }
@@ -486,7 +526,7 @@ static async Task ColdKrakenIsStartedFirstAsync()
     CoolingSettings settings = CoolingSettings.Default with { ControlKraken = true };
     await using Rig rig = await Rig.CreateAsync(settings, coldKraken: true);
     await rig.StepsAsync(2);
-    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, 50), rig.Kraken.Pump);
+    SequenceEqual(KrakenProtocol.StoredDuties(settings.PumpCurve, CoolingLimits.PumpMinimum), rig.Kraken.Pump);
     True(!rig.Kraken.Pump.All(d => d == 100), "A cold Kraken was sent to full speed instead of being started.");
     Equal(ControlState.Following, rig.Service.Snapshot.Kraken?.State);
     rig.AssertSafe();
@@ -499,7 +539,7 @@ static Task BoardDrivesWithinLimitsAsync()
     controller.Configure(new BoardConfig(true, Curve((20, 25), (60, 40), (90, 100)), []));
     controller.Step();
     Equal(40, board.Duty["cpu"]);
-    Equal(50, board.Duty["pump"]); // a header named as a pump never goes below 50%
+    Equal(40, board.Duty["pump"]);
     Equal(40, board.Duty["chassis"]);
     True(!board.Duty.ContainsKey("empty") && !board.Duty.ContainsKey("ec"), "An empty or read-only header was driven.");
     True(controller.Reading.Following && controller.Reading.Sample.Headers.Single(h => h.Id == "cpu").Managed, "The reading does not say the headers are driven.");
@@ -511,7 +551,7 @@ static Task BoardDrivesWithinLimitsAsync()
     Equal(38, board.Duty["cpu"]); // slows down 2% a step
     for (int i = 0; i < 10; i++) controller.Step();
     Equal(25, board.Duty["cpu"]);
-    Equal(50, board.Duty["pump"]);
+    Equal(CoolingLimits.PumpMinimum, board.Duty["pump"]); // a header named as a pump never goes below the pump minimum
     True(board.Violations.Count == 0, string.Join(" ", board.Violations));
     return Task.CompletedTask;
 }

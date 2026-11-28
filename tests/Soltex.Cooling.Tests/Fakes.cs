@@ -73,7 +73,7 @@ internal sealed class FakeKraken : FakeDevice
             byte[] duties = report[4..44];
             bool pump = report[1] == 0x01 && report[3] == 0x00;
             bool fans = report[1] == 0x02 && report[3] == 0x01;
-            int minimum = pump ? 50 : 25;
+            int minimum = pump ? CoolingLimits.PumpMinimum : CoolingLimits.FanMinimum;
             if (!pump && !fans) Violations.Add("Unknown curve channel.");
             if (duties.Any(d => d < minimum || d > 100)) Violations.Add(FormattableString.Invariant($"Unsafe duty in a {(pump ? "pump" : "fan")} curve: {string.Join(',', duties)}"));
             if (pump) Pump = duties; else if (fans) Fans = duties;
@@ -226,7 +226,7 @@ internal sealed class FakeBoard : Soltex.Cooling.Board.IBoardHardware
     {
         (string Id, string Name, int Rpm, bool Pump, bool Controllable) header = Headers.Single(h => h.Id == id);
         if (!header.Controllable) Violations.Add("A read-only header was written.");
-        if (duty < (header.Pump ? 50 : 25) || duty > 100) Violations.Add(FormattableString.Invariant($"Unsafe duty {duty}% on {header.Name}."));
+        if (duty < (header.Pump ? CoolingLimits.PumpMinimum : CoolingLimits.FanMinimum) || duty > 100) Violations.Add(FormattableString.Invariant($"Unsafe duty {duty}% on {header.Name}."));
         Duty[id] = duty;
         Auto.Remove(id);
         Writes++;

@@ -158,7 +158,7 @@ internal static class CoolingChecks
         page.Editor.Focus();
         Press(page.Editor, Key.D1);
         for (int i = 0; i < 20; i++) Press(page.Editor, Key.Down, ModifierKeys.Shift);
-        True(shell.Services.Settings.Current.Cooling.PumpCurve.Points.All(p => p.Duty >= CoolingLimits.PumpMinimum), "The pump curve went below 50%.");
+        True(shell.Services.Settings.Current.Cooling.PumpCurve.Points.All(p => p.Duty >= CoolingLimits.PumpMinimum), "The pump curve went below the pump minimum.");
 
         page.SourceBox.SelectedIndex = 1;
         Pump();
