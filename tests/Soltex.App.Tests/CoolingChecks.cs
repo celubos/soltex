@@ -229,6 +229,18 @@ internal static class CoolingChecks
         Pump();
         True(page.Editor.Points[^1].Temperature == CurveRange.Processor.FullSpeed, "The motherboard curve does not use the processor range.");
 
+        // A board whose headers have no fan says so instead of looking idle.
+        foreach (int i in Enumerable.Range(0, coolers.Board.Headers.Count)) coolers.Board.Headers[i] = coolers.Board.Headers[i] with { Rpm = 0 };
+        page.ShowSnapshot(coolers.Service.Snapshot with
+        {
+            Board = new BoardView(HelperState.Running, coolers.Service.Snapshot.Board!.Reading! with
+            {
+                Sample = coolers.Board.Read()
+            })
+        });
+        Pump();
+        True(Descendants(page).OfType<TextBlock>().Any(t => t.Text.StartsWith("No fan is turning", StringComparison.Ordinal) && t.IsVisible), "A board with no fans on its headers is not explained.");
+
         Button remove = Descendants(page).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Remove the cooling helper");
         Invoke(remove);
         WaitFor(() => setup.Removals == 1 && !shell.Services.Settings.Current.Cooling.ControlBoardFans, 5);

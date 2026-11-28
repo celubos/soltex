@@ -384,7 +384,11 @@ public sealed class CoolingPage : UserControl, IShellPage
         AutomationProperties.SetName(helperButton, (helperButton.Content as string ?? "Install helper") + ": the cooling helper");
         helperRemove.Visibility = state == HelperState.NotInstalled ? Visibility.Collapsed : Visibility.Visible;
         helperButton.IsEnabled = helperRemove.IsEnabled = !helperBusy;
-        boardNote.Text = reading is null ? "" : reading.FullSpeed ? StateText(ControlState.FullSpeed, "motherboard fans") : reading.Following ? StateText(ControlState.Following, "motherboard fans") : "";
+        bool anyFan = reading is not null && reading.Sample.Headers.Any(h => h.Rpm > 0 || h.Managed);
+        boardNote.Text = reading is null ? ""
+            : !anyFan ? "No fan is turning on the motherboard's headers, so there is nothing for the helper to drive."
+            : reading.FullSpeed ? StateText(ControlState.FullSpeed, "motherboard fans")
+            : reading.Following ? StateText(ControlState.Following, "motherboard fans") : "";
         boardNote.Visibility = boardNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         cpuRow.Visibility = reading is null ? Visibility.Collapsed : Visibility.Visible;
         cpuValue.Text = reading?.Sample.CpuTemperature is { } cpu ? cpu.ToString("0", CultureInfo.CurrentCulture) + " °C" : "No reading";
