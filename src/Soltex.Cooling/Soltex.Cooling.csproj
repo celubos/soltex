@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>Soltex.Cooling</RootNamespace>
+    <AssemblyName>Soltex.Cooling</AssemblyName>
+    <Description>Fan and pump control for USB coolers, over user-mode HID, with stored device curves and safety limits.</Description>
+    <!-- Source-generated P/Invoke (LibraryImport) for HID and NVML needs unsafe stubs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Soltex.Cooling.Tests" />
+    <InternalsVisibleTo Include="Soltex.App" />
+    <InternalsVisibleTo Include="Soltex.App.Tests" />
+  </ItemGroup>
+</Project>
